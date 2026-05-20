@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Doctors | MediMeet",
-  description: "Browse specialists and book appointments with MediMeet.",
+  title: "Doctors | PrimeMed",
+  description: "Browse specialists and book appointments with PrimeMed.",
 };
 
 export default function DoctorsLayout({

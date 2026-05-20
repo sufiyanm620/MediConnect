@@ -1,47 +1,18 @@
+import Image from "next/image";
 import Link from "next/link";
+import type { Doctor } from "../../lib/doctors";
 
-type DoctorProps = {
-  name: string;
-  specialization: string;
-  experience: number;
-};
-
-export default function DoctorCard({
-  name,
-  specialization,
-  experience,
-}: DoctorProps) {
-
-  const slug = name.toLowerCase().replace(/\s+/g, "-");
-
+export default function DoctorCard({ doctor }: { doctor: Doctor }) {
   return (
-    <div
-      style={{
-        border: "1px solid #ddd",
-        padding: "20px",
-        borderRadius: "10px",
-      }}
-    >
-      <h3>{name}</h3>
-
-      <p>{specialization}</p>
-
-      <p>Experience: {experience} years</p>
-
-      <Link href={`/doctors/${slug}`}>
-        <button
-          style={{
-            marginTop: "10px",
-            padding: "8px 15px",
-            background: "#0070f3",
-            color: "white",
-            border: "none",
-            borderRadius: "5px",
-          }}
-        >
-          View Profile
-        </button>
-      </Link>
-    </div>
+    <Link href={`/doctors/${doctor.slug}`} className="doctor-card">
+      <div className="doctor-card-image">
+        <Image src={doctor.image} alt={doctor.name} width={360} height={280} />
+      </div>
+      <div className="doctor-card-body">
+        <span className="available">{doctor.availability}</span>
+        <h3>{doctor.name}</h3>
+        <p>{doctor.specialization}</p>
+      </div>
+    </Link>
   );
 }

@@ -1,52 +1,136 @@
 "use client";
 
-import Sidebar from "../../components/Sidebar";
+import Image from "next/image";
+import { useEffect, useState } from "react";
+import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
 
 export default function Appointments() {
+  const [appointments, setAppointments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState("");
+
+  useEffect(() => {
+    fetch("/api/appointments")
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data)) {
+          setAppointments(data);
+        } else {
+          setStatus(data.error || "Unable to load appointments.");
+        }
+      })
+      .catch(() => setStatus("Unable to load appointments."))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const updateAppointment = async (id, nextStatus) => {
+    const res = await fetch("/api/appointments", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, status: nextStatus }),
+    });
+
+    if (!res.ok) {
+      const data = await res.json();
+      setStatus(data.error || "Unable to update appointment.");
+      return;
+    }
+
+    setAppointments((items) =>
+      items.map((item) => (item._id === id ? { ...item, status: nextStatus } : item))
+    );
+  };
+
   return (
-    <div className="flex bg-gray-100 min-h-screen">
-      <Sidebar />
+    <main className="dashboard-shell">
+      <DashboardTopbar role="Doctor" />
+      <div className="dashboard-layout">
+        <Sidebar />
+        <section className="dashboard-main">
+          <h1 className="mb-5 text-2xl font-bold">All Appointments</h1>
+          {status ? <p className="form-status error mb-5">{status}</p> : null}
+          <div className="table-card">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Patient</th>
+                  <th>Payment</th>
+                  <th>Age</th>
+                  <th>Date & Time</th>
+                  <th>Fees</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr>
+                    <td colSpan={7}>Loading appointments...</td>
+                  </tr>
+                ) : null}
+                {!loading && appointments.length === 0 ? (
+                  <tr>
+                    <td colSpan={7}>No appointments found.</td>
+                  </tr>
+                ) : null}
+                {appointments.map((appointment, index) => {
+                  const fees = appointment.fees || "$50";
 
-      <div className="flex-1 p-8">
-        <h1 className="text-2xl font-bold mb-6">
-          All Appointments
-        </h1>
-
-        <div className="bg-white rounded-xl shadow p-5">
-          <table className="w-full">
-            <thead>
-              <tr className="text-left text-gray-500">
-                <th>#</th>
-                <th>Patient</th>
-                <th>Age</th>
-                <th>Date</th>
-                <th>Fees</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              <tr className="border-t">
-                <td>1</td>
-                <td>Avinash</td>
-                <td>31</td>
-                <td>5 Oct</td>
-                <td>$50</td>
-                <td className="text-green-500">Completed</td>
-              </tr>
-
-              <tr className="border-t">
-                <td>2</td>
-                <td>GreatStack</td>
-                <td>24</td>
-                <td>26 Sep</td>
-                <td>$40</td>
-                <td className="text-red-500">Cancelled</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+                  return (
+                    <tr key={appointment._id}>
+                      <td>{index + 1}</td>
+                      <td>
+                        <span className="person-cell">
+                          <span className="mini-avatar">
+                            <Image src="/image3.png" alt="" width={40} height={40} />
+                          </span>
+                          {appointment.name}
+                        </span>
+                      </td>
+                      <td><span className="pill">CASH</span></td>
+                      <td>-</td>
+                      <td>{appointment.date}, {appointment.time}</td>
+                      <td>{fees}</td>
+                      <td>
+                        {appointment.status === "pending" ? (
+                          <span className="action-pair">
+                            <button
+                              className="round-action"
+                              type="button"
+                              onClick={() => updateAppointment(appointment._id, "rejected")}
+                            >
+                              ×
+                            </button>
+                            <button
+                              className="round-action accept"
+                              type="button"
+                              onClick={() => updateAppointment(appointment._id, "approved")}
+                            >
+                              ✓
+                            </button>
+                          </span>
+                        ) : appointment.status === "approved" ? (
+                          <button
+                            className="outline-button compact-button rounded-md"
+                            type="button"
+                            onClick={() => updateAppointment(appointment._id, "completed")}
+                          >
+                            Complete
+                          </button>
+                        ) : (
+                          <span className={`status-pill ${appointment.status}`}>
+                            {appointment.status}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
       </div>
-    </div>
+    </main>
   );
 }

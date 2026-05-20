@@ -1,70 +1,126 @@
+"use client";
+
+import Image from "next/image";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { useParams } from "next/navigation";
+import { useMemo, useState } from "react";
+import DoctorCard from "../../components/doctor-card";
+import Footer from "../../components/Footer";
+import Navbar from "../../components/navbar";
 import { doctors } from "../../../lib/doctors";
 
-type Params = {
-  params: Promise<{
-    slug: string;
-  }>;
-};
+const days = [
+  ["WED", "4"],
+  ["THU", "5"],
+  ["FRI", "6"],
+  ["SAT", "7"],
+  ["SUN", "8"],
+  ["MON", "9"],
+  ["TUE", "10"],
+];
 
-export default async function DoctorProfile({ params }: Params) {
-  const { slug } = await params;
-  const doctor = doctors.find((entry) => entry.slug === slug);
+const times = ["10:00 am", "10:30 am", "11:00 am", "11:30 am", "12:00 pm", "12:30 pm", "01:00 pm"];
+
+export default function DoctorProfile() {
+  const params = useParams<{ slug: string }>();
+  const doctor = useMemo(
+    () => doctors.find((entry) => entry.slug === params.slug),
+    [params.slug]
+  );
+  const [selectedDay, setSelectedDay] = useState(0);
+  const [selectedTime, setSelectedTime] = useState(3);
 
   if (!doctor) {
-    notFound();
+    return (
+      <main>
+        <Navbar account />
+        <section className="page-shell section-block">
+          <h1 className="text-3xl font-bold">Doctor not found</h1>
+          <Link href="/doctors" className="primary-button mt-6">
+            Back to doctors
+          </Link>
+        </section>
+      </main>
+    );
   }
 
-  return (
-    <main className="doctor-profile-page">
-      <section className="doctor-profile-shell glass-card">
-        <div className="doctor-profile-hero">
-          <span className="doctor-specialty-tag">{doctor.specialization}</span>
-          <h1>{doctor.name}</h1>
-          <p>
-            {doctor.focus}
-          </p>
+  const related = doctors
+    .filter((entry) => entry.specialization === doctor.specialization && entry.slug !== doctor.slug)
+    .slice(0, 5);
 
-          <div className="doctor-profile-meta">
-            <div>
-              <strong>{doctor.experience} yrs</strong>
-              <span>clinical experience</span>
-            </div>
-            <div>
-              <strong>{doctor.rating}/5</strong>
-              <span>patient rating</span>
-            </div>
-            <div>
-              <strong>{doctor.location}</strong>
-              <span>consultation city</span>
-            </div>
-            <div>
-              <strong>{doctor.availability}</strong>
-              <span>next availability</span>
-            </div>
+  return (
+    <main>
+      <Navbar account />
+
+      <section className="page-shell profile-page">
+        <div className="profile-layout">
+          <div className="profile-photo-panel">
+            <Image src={doctor.image} alt={doctor.name} width={420} height={520} priority />
+          </div>
+
+          <div className="profile-info-panel">
+            <h1>
+              {doctor.name} <span className="verified">✓</span>
+            </h1>
+            <p className="mb-5 text-xl text-[#555b66]">
+              {doctor.degree} - {doctor.specialization} <span className="pill">{doctor.experience} Years</span>
+            </p>
+            <strong>About ⓘ</strong>
+            <p className="profile-copy">{doctor.focus}</p>
+            <p className="fee-line">Appointment fee: {doctor.fees}</p>
           </div>
         </div>
 
-        <div className="doctor-profile-panel">
-          <p className="eyebrow">Why patients book</p>
-          <h2>Care that feels focused and easy to access.</h2>
-          <p className="doctor-profile-text">
-            {doctor.name} supports {doctor.specialization.toLowerCase()} needs with
-            a practical, patient-first approach and a strong record across{" "}
-            {doctor.patients}.
-          </p>
+        <div className="booking-slots">
+          <h2>Booking slots</h2>
+          <div className="day-row">
+            {days.map(([day, date], index) => (
+              <button
+                className={`day-pill ${selectedDay === index ? "active" : ""}`}
+                key={day}
+                type="button"
+                onClick={() => setSelectedDay(index)}
+              >
+                <span>{day}</span>
+                <span>{date}</span>
+              </button>
+            ))}
+          </div>
 
-          <div className="doctor-profile-actions">
-            <Link href={`/doctors/${slug}/book`} className="primary-button">
-              Book Appointment
-            </Link>
-            <Link href="/doctors" className="secondary-button">
-              Back to Directory
-            </Link>
+          <div className="time-row">
+            {times.map((time, index) => (
+              <button
+                className={`time-pill ${selectedTime === index ? "active" : ""}`}
+                key={time}
+                type="button"
+                onClick={() => setSelectedTime(index)}
+              >
+                {time}
+              </button>
+            ))}
+          </div>
+
+          <Link href={`/doctors/${doctor.slug}/book`} className="primary-button">
+            Book an appointment
+          </Link>
+        </div>
+      </section>
+
+      <section className="section-block">
+        <div className="page-shell">
+          <div className="section-heading">
+            <h2>Related Doctors</h2>
+            <p>More PrimeMed doctors with similar care expertise.</p>
+          </div>
+          <div className="doctor-grid">
+            {(related.length ? related : doctors.slice(0, 5)).map((entry) => (
+              <DoctorCard key={entry.slug} doctor={entry} />
+            ))}
           </div>
         </div>
       </section>
+
+      <Footer />
     </main>
   );
 }

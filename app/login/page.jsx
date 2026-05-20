@@ -1,105 +1,167 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
+import Navbar from "../components/navbar";
+
+const roles = [
+  { id: "patient", label: "Patient" },
+  { id: "doctor", label: "Doctor" },
+  { id: "admin", label: "Admin" },
+];
 
 export default function LoginPage() {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [role, setRole] = useState("patient");
+  const [createAccount, setCreateAccount] = useState(false);
+  const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState({ type: "", message: "" });
 
-  const handleLogin = async (e) => {
+  const handleChange = (e) => {
+    setForm({ ...form, [e.target.name]: e.target.value });
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
+    setStatus({ type: "", message: "" });
+
+    const endpoint =
+      role === "admin"
+        ? "/api/admin/login"
+        : role === "doctor"
+        ? "/api/doctors/login"
+        : "/api/users";
+    const method = createAccount ? "POST" : role === "admin" ? "POST" : "PUT";
+    const body = createAccount
+      ? form
+      : { email: form.email, password: form.password };
 
     try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ email, password }),
+      const res = await fetch(endpoint, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
       });
-
       const data = await res.json();
 
       if (res.ok) {
-        alert("Login successful ✅");
+        if (role === "admin") {
+          localStorage.setItem("adminToken", data.token);
+          window.location.href = "/admin/dashboard";
+          return;
+        }
+
+        if (role === "doctor") {
+          localStorage.setItem("doctorToken", data.token);
+          localStorage.setItem("doctorEmail", data.doctor.email);
+          window.location.href = "/doctors/dashboard";
+          return;
+        }
+
+        if (!createAccount) {
+          localStorage.setItem("userEmail", data.email);
+          window.location.href = "/my-appointments";
+          return;
+        }
+        setStatus({ type: "success", message: "Account created successfully." });
+        setCreateAccount(false);
       } else {
-        alert(data.message || "Login failed ❌");
+        setStatus({ type: "error", message: data.error || "Something went wrong." });
       }
     } catch {
-      alert("Something went wrong 😢");
+      setStatus({ type: "error", message: "Something went wrong. Please try again." });
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-100 to-blue-300">
-      
-      <div className="flex w-[900px] h-[550px] bg-white rounded-2xl shadow-2xl overflow-hidden">
-        
-        {/* LEFT SIDE */}
-        <div className="w-1/2 p-10 flex flex-col justify-center">
-          <h2 className="text-3xl font-bold text-gray-800 mb-6">
-            Welcome Back 👋
-          </h2>
-
-          <form onSubmit={handleLogin} className="space-y-5">
-            <div>
-              <label className="text-gray-600 text-sm">Email</label>
-              <input
-                type="email"
-                placeholder="Enter your email"
-                className="w-full mt-1 px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-400 outline-none"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
+    <main className="auth-page">
+      <Navbar />
+      <section className="page-shell auth-center">
+        <div className="auth-form-card">
+          <div className="auth-form-header">
+            <div className="login-tabs" role="tablist" aria-label="Login role">
+              {roles.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={role === item.id ? "active" : ""}
+                  onClick={() => {
+                    setRole(item.id);
+                    setCreateAccount(false);
+                    setStatus({ type: "", message: "" });
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
             </div>
+            <h1>
+              {createAccount
+                ? "Create Account"
+                : `${role.charAt(0).toUpperCase()}${role.slice(1)} Login`}
+            </h1>
+            <p>
+              {createAccount
+                ? "Please sign up to book appointment"
+                : role === "patient"
+                ? "Please log in to book appointment"
+                : `Please log in to open the ${role} panel`}
+            </p>
+          </div>
 
-            <div>
-              <label className="text-gray-600 text-sm">Password</label>
+          <form className="auth-form" onSubmit={handleSubmit}>
+            {createAccount && role === "patient" ? (
+              <label className="auth-field">
+                <span>Full Name</span>
+                <input name="name" value={form.name} onChange={handleChange} required />
+              </label>
+            ) : null}
+
+            <label className="auth-field">
+              <span>Email</span>
+              <input name="email" type="email" value={form.email} onChange={handleChange} required />
+            </label>
+
+            <label className="auth-field">
+              <span>Password</span>
               <input
+                name="password"
                 type="password"
-                placeholder="Enter your password"
-                className="w-full mt-1 px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-400 outline-none"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                value={form.password}
+                onChange={handleChange}
                 required
               />
-            </div>
+            </label>
 
-            <button
-              type="submit"
-              className="w-full bg-blue-500 text-white py-2 rounded-lg hover:bg-blue-600 transition"
-              disabled={loading}
-            >
-              {loading ? "Logging in..." : "Login"}
+            {status.message ? (
+              <p className={`form-status ${status.type}`}>{status.message}</p>
+            ) : null}
+
+            <button type="submit" className="primary-button auth-submit" disabled={loading}>
+              {loading ? "Please wait..." : createAccount ? "Create account" : "Login"}
             </button>
           </form>
 
-          <p className="text-sm text-gray-500 mt-6">
-            Don’t have an account?{" "}
-            <span className="text-blue-600 cursor-pointer hover:underline">
-              Sign up
-            </span>
+          <p className="auth-footer">
+            {role === "patient" ? (
+              <>
+                {createAccount ? "Already have an account? " : "Create an new account? "}
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() => setCreateAccount((value) => !value)}
+                >
+                  {createAccount ? "Login here" : "Click here"}
+                </button>
+              </>
+            ) : (
+              <span>Switch tabs above for patient, doctor, or admin access.</span>
+            )}
           </p>
         </div>
-
-        {/* RIGHT SIDE */}
-        <div className="w-1/2 bg-blue-50 flex items-center justify-center">
-          <Image
-            src="/doctor.png"
-            alt="Doctor"
-            width={400}
-            height={400}
-            className="object-contain"
-          />
-        </div>
-
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }

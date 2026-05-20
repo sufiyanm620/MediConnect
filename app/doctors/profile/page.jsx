@@ -1,49 +1,59 @@
 "use client";
 
 import Image from "next/image";
-import Sidebar from "../../components/Sidebar";
+import { useEffect, useState } from "react";
+import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
 
 export default function Profile() {
+  const [doctor, setDoctor] = useState(null);
+  const [status, setStatus] = useState("");
+
+  useEffect(() => {
+    fetch("/api/doctors/me")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.error) {
+          setStatus(data.error);
+          return;
+        }
+
+        setDoctor(data);
+      })
+      .catch(() => setStatus("Unable to load doctor profile."));
+  }, []);
+
   return (
-    <div className="flex bg-gray-100 min-h-screen">
-      <Sidebar />
-
-      <div className="flex-1 p-8">
-        <div className="bg-white p-6 rounded-xl shadow max-w-lg">
-          <Image
-            src="/doctor.png"
-            alt="Dr Richard James"
-            width={160}
-            height={160}
-            className="w-40 rounded-lg mb-4"
-          />
-
-          <h1 className="text-xl font-bold">
-            Dr Richard James
-          </h1>
-
-          <p className="text-gray-500 mb-4">
-            MBBS - General Physician
-          </p>
-
-          <p className="text-gray-600 mb-4">
-            Experienced doctor focused on preventive care and
-            treatment strategies.
-          </p>
-
-          <p className="mb-2">
-            <b>Fees:</b> $50
-          </p>
-
-          <p className="mb-2">
-            <b>Address:</b> 24 Main Street
-          </p>
-
-          <button className="mt-4 bg-blue-500 text-white px-4 py-2 rounded">
-            Save
-          </button>
-        </div>
+    <main className="dashboard-shell">
+      <DashboardTopbar role="Doctor" />
+      <div className="dashboard-layout">
+        <Sidebar />
+        <section className="dashboard-main">
+          {status ? <p className="form-status error mb-5">{status}</p> : null}
+          {!doctor && !status ? <p>Loading profile...</p> : null}
+          {doctor ? (
+            <div className="doctor-profile-card">
+              <Image src={doctor.image || "/doctor.png"} alt={doctor.name} width={360} height={360} />
+              <div className="doctor-profile-details">
+                <h1 className="mb-2 text-4xl font-bold">{doctor.name}</h1>
+                <p className="mb-5 text-xl text-[#555b66]">
+                  {doctor.degree} - {doctor.specialization} <span className="pill">{doctor.experience} Years</span>
+                </p>
+                <p className="mb-3 font-bold">About :</p>
+                <p className="profile-copy">{doctor.focus}</p>
+                <p className="fee-line">Appointment fee: {doctor.fees}</p>
+                <p className="mt-5">
+                  <strong>Address:</strong> {doctor.address?.[0] || "Not added"}
+                  <br />
+                  <span className="ml-[72px]">{doctor.address?.[1] || ""}</span>
+                </p>
+                <label className="checkbox-row mt-7">
+                  <input type="checkbox" checked={doctor.availability === "Available"} readOnly /> Available
+                </label>
+              </div>
+            </div>
+          ) : null}
+        </section>
       </div>
-    </div>
+    </main>
   );
 }

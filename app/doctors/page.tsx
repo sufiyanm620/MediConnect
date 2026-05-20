@@ -1,117 +1,58 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { doctors, specialtyCounts } from "../../lib/doctors";
+import DoctorCard from "../components/doctor-card";
+import Footer from "../components/Footer";
+import Navbar from "../components/navbar";
+import { doctors, specialties } from "../../lib/doctors";
 
 export default function DoctorsPage() {
-  const [search, setSearch] = useState("");
+  const [active, setActive] = useState("All");
 
-  const filteredDoctors = doctors.filter((doctor) =>
-    doctor.name.toLowerCase().includes(search.toLowerCase()) ||
-    doctor.specialization.toLowerCase().includes(search.toLowerCase()) ||
-    doctor.location.toLowerCase().includes(search.toLowerCase())
-  );
-
-  const topSpecialties = Object.entries(specialtyCounts).slice(0, 6);
+  const filteredDoctors =
+    active === "All"
+      ? doctors
+      : doctors.filter((doctor) => doctor.specialization === active);
 
   return (
-    <main className="doctors-page">
-      <section className="doctors-hero">
-        <div className="doctors-hero-copy">
-          <p className="eyebrow">Doctor discovery</p>
-          <h1>Find specialists across more fields, faster.</h1>
-          <p className="hero-text">
-            Explore a broader network of doctors by specialty, city, and care
-            focus, then move straight into profile review and appointment
-            booking.
-          </p>
-        </div>
+    <main>
+      <Navbar account />
 
-        <div className="doctors-summary glass-card">
-          <div>
-            <strong>{doctors.length}</strong>
-            <span>specialists available</span>
+      <section className="page-shell section-block">
+        <p className="mb-6 text-[#4f5560]">
+          Browse through the doctors specialist.
+        </p>
+
+        <div className="grid gap-8 lg:grid-cols-[230px_1fr]">
+          <aside className="grid content-start gap-3">
+            <button
+              className={`outline-button justify-start rounded-md ${active === "All" ? "bg-[#eef2ff]" : ""}`}
+              type="button"
+              onClick={() => setActive("All")}
+            >
+              All
+            </button>
+            {specialties.map((specialty) => (
+              <button
+                key={specialty}
+                className={`outline-button justify-start rounded-md ${active === specialty ? "bg-[#eef2ff]" : ""}`}
+                type="button"
+                onClick={() => setActive(specialty)}
+              >
+                {specialty}
+              </button>
+            ))}
+          </aside>
+
+          <div className="doctor-grid">
+            {filteredDoctors.map((doctor) => (
+              <DoctorCard key={doctor.slug} doctor={doctor} />
+            ))}
           </div>
-          <div>
-            <strong>{Object.keys(specialtyCounts).length}</strong>
-            <span>medical fields covered</span>
-          </div>
-          <div>
-            <strong>4.8/5</strong>
-            <span>average patient rating</span>
-          </div>
-        </div>
-      </section>
-
-      <section className="specialty-strip">
-        {topSpecialties.map(([specialty, count]) => (
-          <div key={specialty} className="specialty-pill">
-            <strong>{specialty}</strong>
-            <span>{count} doctor{count > 1 ? "s" : ""}</span>
-          </div>
-        ))}
-      </section>
-
-      <section className="doctors-directory">
-        <div className="doctors-toolbar">
-          <div>
-            <h2>Find Doctors</h2>
-            <p>
-              Search by doctor name, specialty, or city to narrow the list.
-            </p>
-          </div>
-
-          <label className="directory-search">
-            <span className="sr-only">Search doctors</span>
-            <input
-              placeholder="Search by name, specialty, or city"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
-        </div>
-
-        <div className="directory-results">
-          {filteredDoctors.map((doctor) => (
-            <article key={doctor.slug} className="doctor-directory-card glass-card">
-              <div className="doctor-card-main">
-                <div className="doctor-avatar" aria-hidden="true">
-                  {doctor.name.split(" ").slice(0, 2).map((part) => part[0]).join("")}
-                </div>
-
-                <div className="doctor-copy">
-                  <div className="doctor-card-topline">
-                    <span className="doctor-specialty-tag">{doctor.specialization}</span>
-                    <span className="doctor-availability">{doctor.availability}</span>
-                  </div>
-
-                  <h3>{doctor.name}</h3>
-                  <p>{doctor.focus}</p>
-
-                  <div className="doctor-meta">
-                    <span>{doctor.location}</span>
-                    <span>{doctor.experience} years experience</span>
-                    <span>{doctor.patients}</span>
-                    <span>{doctor.rating}/5 rating</span>
-                  </div>
-                </div>
-              </div>
-
-              <Link href={`/doctors/${doctor.slug}`} className="secondary-button doctor-link">
-                View Profile
-              </Link>
-            </article>
-          ))}
-
-          {filteredDoctors.length === 0 ? (
-            <div className="directory-empty glass-card">
-              <h3>No doctors matched your search.</h3>
-              <p>Try another specialty, city, or doctor name.</p>
-            </div>
-          ) : null}
         </div>
       </section>
+
+      <Footer />
     </main>
   );
 }

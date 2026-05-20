@@ -1,32 +1,42 @@
 import { NextResponse } from "next/server";
-import jwt from "jsonwebtoken";
+import { createAdminToken } from "@/lib/admin-auth";
+import { getAuthSecret, setAuthCookie } from "@/lib/auth";
+import { jsonError, normalizeEmail, normalizeText, readJson } from "@/lib/api";
 
 export async function POST(req) {
-  const { email, password } = await req.json();
+  const body = await readJson(req);
 
-  const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+  if (!body) {
+    return jsonError("Invalid request body");
+  }
+
+  const email = normalizeEmail(body.email);
+  const password = normalizeText(body.password);
+
+  const ADMIN_EMAIL = normalizeEmail(process.env.ADMIN_EMAIL);
   const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
-  const ADMIN_SECRET = process.env.ADMIN_SECRET;
+  const AUTH_SECRET = getAuthSecret();
 
-  if (!ADMIN_EMAIL || !ADMIN_PASSWORD || !ADMIN_SECRET) {
-    return NextResponse.json(
-      { error: "Admin authentication is not configured" },
-      { status: 500 }
-    );
+  if (!ADMIN_EMAIL || !ADMIN_PASSWORD || !AUTH_SECRET) {
+    return jsonError("Admin authentication is not configured", 500);
   }
 
   if (email !== ADMIN_EMAIL || password !== ADMIN_PASSWORD) {
-    return NextResponse.json(
-      { error: "Invalid admin credentials" },
-      { status: 401 }
-    );
+    return jsonError("Invalid admin credentials", 401);
   }
 
-  const token = jwt.sign(
-    { role: "admin", email },
-    ADMIN_SECRET,
-    { expiresIn: "7d" }
-  );
+  const token = createAdminToken(email);
+  const response = NextResponse.json({ token });
 
-  return NextResponse.json({ token });
+  setAuthCookie(response, "adminToken", token);
+
+  return response;
+}
+
+export async function DELETE() {
+  const response = NextResponse.json({ message: "Logged out" });
+
+  response.cookies.delete("adminToken");
+
+  return response;
 }

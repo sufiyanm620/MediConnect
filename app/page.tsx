@@ -1,105 +1,115 @@
+"use client";
+
+import Image from "next/image";
 import Link from "next/link";
+import DoctorCard from "./components/doctor-card";
+import Footer from "./components/Footer";
+import Navbar from "./components/navbar";
+import { doctors, specialties } from "../lib/doctors";
 
-const features = [
-  {
-    title: "Verified specialists",
-    text: "Browse trusted doctors across cardiology, pediatrics, dermatology, and more.",
-  },
-  {
-    title: "Fast appointment flow",
-    text: "Book in minutes with a guided experience designed to feel calm and clear.",
-  },
-  {
-    title: "Smart patient support",
-    text: "Track appointments, prepare before visits, and stay organized after care.",
-  },
-];
+const specialtyInitials = ["+", "M", "D", "P", "N", "G"];
 
-const stats = [
-  { value: "120+", label: "specialists onboarded" },
-  { value: "4.9/5", label: "average patient rating" },
-  { value: "24/7", label: "booking availability" },
-];
-
-export default function Home() {
+export default function HomePage() {
   return (
-    <main className="landing-page">
-      <section className="hero">
-        <div className="hero-copy">
-          <p className="eyebrow">Modern healthcare booking</p>
-          <h1>Feel cared for before you even enter the clinic.</h1>
-          <p className="hero-text">
-            MediMeet makes discovering doctors and booking appointments feel
-            smooth, trustworthy, and beautifully simple.
-          </p>
+    <main>
+      <Navbar account />
 
-          <div className="hero-actions">
-            <Link href="/doctors" className="primary-button">
-              Explore Doctors
-            </Link>
-            <Link href="/signup" className="secondary-button">
-              Create Account
+      <section className="page-shell">
+        <div className="hero-card">
+          <div className="hero-content">
+            <h1>
+              Book Appointment
+              <br />
+              With Trusted Doctors
+            </h1>
+            <div className="hero-support">
+              <div className="avatar-stack" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </div>
+              <p>
+                Meet verified doctors, compare specialities, and reserve visits
+                <br />
+                hassle-free.
+              </p>
+            </div>
+            <Link href="/doctors" className="primary-button hero-button">
+              Book appointment →
             </Link>
           </div>
+          <div className="hero-image-wrap">
+            <Image
+              src="/imagegroup.avif"
+              alt="PrimeMed care team"
+              width={900}
+              height={620}
+              priority
+              unoptimized
+            />
+          </div>
+        </div>
+      </section>
 
-          <div className="stats-grid">
-            {stats.map((stat) => (
-              <div key={stat.label} className="stat-card">
-                <strong>{stat.value}</strong>
-                <span>{stat.label}</span>
-              </div>
+      <section className="section-block">
+        <div className="page-shell">
+          <div className="section-heading">
+            <h2>Find by Speciality</h2>
+            <p>
+              Simply browse through our extensive list of trusted doctors,
+              schedule your appointment hassle-free.
+            </p>
+          </div>
+
+          <div className="specialty-row">
+            {specialties.map((specialty, index) => (
+              <Link href="/doctors" className="specialty-card" key={specialty}>
+                <span className="specialty-icon">{specialtyInitials[index]}</span>
+                <span>{specialty}</span>
+              </Link>
             ))}
           </div>
         </div>
+      </section>
 
-        <div className="hero-visual" aria-hidden="true">
-          <div className="hero-panel glass-card">
-            <div className="panel-badge">Live today</div>
-            <h3>Find your next appointment</h3>
-            <p>
-              Personalized discovery, elegant scheduling, and a patient-first
-              experience from start to finish.
-            </p>
-
-            <div className="mini-schedule">
-              <div>
-                <span>Dermatology</span>
-                <strong>09:30 AM</strong>
-              </div>
-              <div>
-                <span>Cardiology</span>
-                <strong>11:15 AM</strong>
-              </div>
-              <div>
-                <span>Pediatrics</span>
-                <strong>02:45 PM</strong>
-              </div>
-            </div>
+      <section className="section-block">
+        <div className="page-shell">
+          <div className="section-heading">
+            <h2>Top Doctors to Book</h2>
+            <p>Simply browse through our extensive list of trusted doctors.</p>
           </div>
 
-          <div className="floating-note glass-card">
-            <span>Trusted by patients</span>
-            <strong>Seamless care discovery</strong>
+          <div className="doctor-grid">
+            {doctors.slice(0, 10).map((doctor) => (
+              <DoctorCard key={doctor.slug} doctor={doctor} />
+            ))}
+          </div>
+
+          <div className="more-button-row">
+            <Link href="/doctors" className="secondary-button">
+              more
+            </Link>
           </div>
         </div>
       </section>
 
-      <section className="feature-section">
-        <div className="section-heading">
-          <p className="eyebrow">Why patients choose MediMeet</p>
-          <h2>A homepage that feels premium, calm, and credible.</h2>
-        </div>
-
-        <div className="feature-grid">
-          {features.map((feature) => (
-            <article key={feature.title} className="feature-card glass-card">
-              <div className="feature-icon" />
-              <h3>{feature.title}</h3>
-              <p>{feature.text}</p>
-            </article>
-          ))}
+      <section className="page-shell">
+        <div className="cta-banner">
+          <div>
+            <h2>
+              Start your care plan
+              <br />
+              with 100+ trusted doctors
+            </h2>
+            <Link href="/signup" className="primary-button hero-button mt-7">
+              Create account
+            </Link>
+          </div>
+          <Image src="/image12.png" alt="Smiling doctor" width={900} height={600} />
         </div>
       </section>
+
+      <Footer />
     </main>
   );
 }

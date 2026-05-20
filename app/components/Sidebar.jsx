@@ -2,37 +2,53 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Logo } from "./navbar";
 
-export default function Sidebar() {
+const doctorMenu = [
+  { name: "Dashboard", path: "/doctors/dashboard", icon: "D" },
+  { name: "Appointments", path: "/doctors/appointments", icon: "A" },
+  { name: "Profile", path: "/doctors/profile", icon: "P" },
+];
+
+const adminMenu = [
+  { name: "Dashboard", path: "/admin/dashboard", icon: "D" },
+  { name: "Appointments", path: "/admin/appointments", icon: "A" },
+  { name: "Add Doctor", path: "/admin/add-doctor", icon: "+" },
+  { name: "Doctors List", path: "/admin/doctor-list", icon: "L" },
+];
+
+export function DashboardTopbar({ role = "Doctor" }) {
+  return (
+    <div className="dashboard-topbar">
+      <div className="dashboard-brand">
+        <Logo />
+        <span className="role-badge">{role}</span>
+      </div>
+      <button className="primary-button compact-button" type="button">
+        Logout
+      </button>
+    </div>
+  );
+}
+
+export default function Sidebar({ role = "doctor" }) {
   const pathname = usePathname();
-
-  const menu = [
-    { name: "Dashboard", path: "/doctor-dashboard" },
-    { name: "Appointments", path: "/doctor-appointments" },
-    { name: "Profile", path: "/doctor-profile" },
-  ];
+  const menu = role === "admin" ? adminMenu : doctorMenu;
 
   return (
-    <div className="w-64 h-screen bg-white shadow-md p-5">
-      <h1 className="text-xl font-bold text-blue-600 mb-8">
-        Prescripto
-      </h1>
-
-      <div className="flex flex-col gap-3">
+    <aside className="dashboard-sidebar">
+      <nav className="dashboard-nav" aria-label={`${role} dashboard`}>
         {menu.map((item) => (
           <Link
             key={item.path}
             href={item.path}
-            className={`p-3 rounded-lg ${
-              pathname === item.path
-                ? "bg-blue-100 text-blue-600"
-                : "hover:bg-gray-100"
-            }`}
+            className={pathname === item.path ? "active" : ""}
           >
-            {item.name}
+            <span className="nav-icon">{item.icon}</span>
+            <span>{item.name}</span>
           </Link>
         ))}
-      </div>
-    </div>
+      </nav>
+    </aside>
   );
 }

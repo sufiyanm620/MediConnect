@@ -1,22 +1,35 @@
 import { connectDB } from "../../../../lib/mongodb";
 import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
+import { jsonError, normalizeEmail, normalizeText, readJson } from "@/lib/api";
 
 export async function POST(req) {
   try {
-    const { email, password } = await req.json();
+    const body = await readJson(req);
+
+    if (!body) {
+      return jsonError("Invalid request body");
+    }
+
+    const email = normalizeEmail(body.email);
+    const password = normalizeText(body.password);
+
+    if (!email || !password) {
+      return jsonError("Email and password are required");
+    }
+
     const db = await connectDB();
 
     const user = await db.collection("users").findOne({ email });
 
     if (!user) {
-      return NextResponse.json({ error: "User not found" }, { status: 400 });
+      return jsonError("Invalid email or password", 401);
     }
 
     const isMatch = await bcrypt.compare(password, user.password);
 
     if (!isMatch) {
-      return NextResponse.json({ error: "Invalid password" }, { status: 400 });
+      return jsonError("Invalid email or password", 401);
     }
 
     return NextResponse.json({

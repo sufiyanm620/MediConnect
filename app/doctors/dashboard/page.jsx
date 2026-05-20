@@ -1,61 +1,120 @@
 "use client";
 
-import Sidebar from "../../components/Sidebar";
+import Image from "next/image";
+import { useEffect, useMemo, useState } from "react";
+import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
 
 export default function Dashboard() {
+  const [appointments, setAppointments] = useState([]);
+  const [status, setStatus] = useState("");
+
+  useEffect(() => {
+    fetch("/api/appointments")
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data)) {
+          setAppointments(data);
+        } else {
+          setStatus(data.error || "Unable to load doctor dashboard.");
+        }
+      })
+      .catch(() => setStatus("Unable to load doctor dashboard."));
+  }, []);
+
+  const metrics = useMemo(() => {
+    const billable = appointments.filter((item) =>
+      ["approved", "completed"].includes(item.status)
+    );
+    const patients = new Set(appointments.map((item) => item.email));
+
+    return {
+      earnings: billable.length * 50,
+      appointments: appointments.length,
+      patients: patients.size,
+    };
+  }, [appointments]);
+
+  const updateAppointment = async (id, nextStatus) => {
+    const res = await fetch("/api/appointments", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, status: nextStatus }),
+    });
+
+    if (!res.ok) {
+      const data = await res.json();
+      setStatus(data.error || "Unable to update appointment.");
+      return;
+    }
+
+    setAppointments((items) =>
+      items.map((item) => (item._id === id ? { ...item, status: nextStatus } : item))
+    );
+  };
+
   return (
-    <div className="flex bg-gray-100 min-h-screen">
-      <Sidebar />
-
-      <div className="flex-1 p-8">
-        <div className="flex justify-end mb-6">
-          <button className="bg-blue-500 text-white px-5 py-2 rounded-lg">
-            Logout
-          </button>
-        </div>
-
-        {/* Stats */}
-        <div className="grid grid-cols-3 gap-6 mb-8">
-          <div className="bg-white p-5 rounded-xl shadow">
-            <h2 className="text-gray-500">Earnings</h2>
-            <p className="text-2xl font-bold">$80</p>
+    <main className="dashboard-shell">
+      <DashboardTopbar role="Doctor" />
+      <div className="dashboard-layout">
+        <Sidebar />
+        <section className="dashboard-main">
+          {status ? <p className="form-status error mb-5">{status}</p> : null}
+          <div className="metric-grid">
+            <article className="metric-card">
+              <span className="metric-icon">$</span>
+              <div><strong>$ {metrics.earnings}</strong><span>Earnings</span></div>
+            </article>
+            <article className="metric-card">
+              <span className="metric-icon">A</span>
+              <div><strong>{metrics.appointments}</strong><span>Appointments</span></div>
+            </article>
+            <article className="metric-card">
+              <span className="metric-icon">P</span>
+              <div><strong>{metrics.patients}</strong><span>Patients</span></div>
+            </article>
           </div>
 
-          <div className="bg-white p-5 rounded-xl shadow">
-            <h2 className="text-gray-500">Appointments</h2>
-            <p className="text-2xl font-bold">4</p>
-          </div>
-
-          <div className="bg-white p-5 rounded-xl shadow">
-            <h2 className="text-gray-500">Patients</h2>
-            <p className="text-2xl font-bold">2</p>
-          </div>
-        </div>
-
-        {/* Latest bookings */}
-        <div className="bg-white p-6 rounded-xl shadow">
-          <h2 className="text-lg font-semibold mb-4">
-            Latest Bookings
-          </h2>
-
-          <div className="space-y-4">
-            <div className="flex justify-between">
-              <p>Avinash Kr</p>
-              <span className="text-green-500">Completed</span>
+          <section className="panel-card">
+            <div className="panel-title">Latest Bookings</div>
+            <div className="booking-list">
+              {appointments.length === 0 ? <p className="p-6">No appointments yet.</p> : null}
+              {appointments.slice(0, 5).map((appointment) => (
+                <article className="booking-row" key={appointment._id}>
+                  <span className="mini-avatar">
+                    <Image src="/image3.png" alt="" width={40} height={40} />
+                  </span>
+                  <div>
+                    <strong>{appointment.name}</strong>
+                    <span>Booking on {appointment.date} at {appointment.time}</span>
+                  </div>
+                  {appointment.status === "pending" ? (
+                    <span className="action-pair">
+                      <button
+                        className="round-action"
+                        type="button"
+                        onClick={() => updateAppointment(appointment._id, "rejected")}
+                      >
+                        ×
+                      </button>
+                      <button
+                        className="round-action accept"
+                        type="button"
+                        onClick={() => updateAppointment(appointment._id, "approved")}
+                      >
+                        ✓
+                      </button>
+                    </span>
+                  ) : (
+                    <span className={`status-pill ${appointment.status}`}>
+                      {appointment.status}
+                    </span>
+                  )}
+                </article>
+              ))}
             </div>
-
-            <div className="flex justify-between">
-              <p>GreatStack</p>
-              <span className="text-red-500">Cancelled</span>
-            </div>
-
-            <div className="flex justify-between">
-              <p>GreatStack</p>
-              <span className="text-green-500">Completed</span>
-            </div>
-          </div>
-        </div>
+          </section>
+        </section>
       </div>
-    </div>
+    </main>
   );
 }

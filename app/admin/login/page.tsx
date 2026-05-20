@@ -2,83 +2,73 @@
 
 import { useState } from "react";
 
-export default function LoginPage() {
+export default function AdminLoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState({ type: "", message: "" });
+  const [adminMode, setAdminMode] = useState(false);
 
-  const handleLogin = async () => {
-    if (!email || !password) {
-      alert("Fill all fields");
-      return;
-    }
+  const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setLoading(true);
+    setStatus({ type: "", message: "" });
 
-    const res = await fetch("/api/users", {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ email, password }),
-    });
+    try {
+      const res = await fetch("/api/admin/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json();
 
-    const data = await res.json();
-
-    if (res.ok) {
-      localStorage.setItem("userEmail", data.email);
-
-      alert("Login successful 💙");
-
-      window.location.href = "/my-appointments";
-    } else {
-      alert(data.error);
+      if (res.ok) {
+        window.location.href = "/admin/dashboard";
+      } else {
+        setStatus({ type: "error", message: data.error || "Invalid credentials." });
+      }
+    } catch {
+      setStatus({ type: "error", message: "Unable to sign in right now." });
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
-    <main style={{
-      display:"flex",
-      justifyContent:"center",
-      alignItems:"center",
-      height:"100vh"
-    }}>
-      <div style={{
-        border:"1px solid #555",
-        padding:"40px",
-        borderRadius:"10px",
-        width:"320px"
-      }}>
-        <h2>Patient Login</h2>
+    <main className="auth-page">
+      <section className="page-shell auth-center">
+        <div className="auth-form-card">
+          <div className="auth-form-header text-center">
+            <h1>
+              <span className="text-[#0f8b8d]">{adminMode ? "Admin" : "Doctor"}</span> Login
+            </h1>
+          </div>
 
-        <input
-          type="email"
-          placeholder="Email"
-          value={email}
-          onChange={(e)=>setEmail(e.target.value)}
-          style={{width:"100%",padding:10,marginTop:15}}
-        />
+          <form className="auth-form" onSubmit={handleLogin}>
+            <label className="auth-field">
+              <span>Email</span>
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            </label>
+            <label className="auth-field">
+              <span>Password</span>
+              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            </label>
 
-        <input
-          type="password"
-          placeholder="Password"
-          value={password}
-          onChange={(e)=>setPassword(e.target.value)}
-          style={{width:"100%",padding:10,marginTop:15}}
-        />
+            {status.message ? <p className={`form-status ${status.type}`}>{status.message}</p> : null}
 
-        <button
-          onClick={handleLogin}
-          style={{
-            width:"100%",
-            padding:10,
-            marginTop:20,
-            background:"#0070f3",
-            color:"white",
-            border:"none",
-            borderRadius:5
-          }}
-        >
-          Login
-        </button>
-      </div>
+            <button type="submit" className="primary-button auth-submit" disabled={loading}>
+              {loading ? "Checking..." : "Login"}
+            </button>
+          </form>
+
+          <p className="auth-footer">
+            {adminMode ? "Doctor Login? " : "Admin Login? "}
+            <button type="button" className="underline" onClick={() => setAdminMode((value) => !value)}>
+              Click here
+            </button>
+          </p>
+        </div>
+      </section>
     </main>
   );
 }

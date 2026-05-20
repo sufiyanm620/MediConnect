@@ -1,141 +1,99 @@
 "use client";
 
-import { useState } from "react";
 import { useParams } from "next/navigation";
+import { useMemo, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
+import Footer from "../../../components/Footer";
+import Navbar from "../../../components/navbar";
+import { doctors } from "../../../../lib/doctors";
 
 export default function BookPage() {
-  const params = useParams();
-
+  const params = useParams<{ slug: string }>();
+  const doctor = useMemo(
+    () => doctors.find((entry) => entry.slug === params.slug) || doctors[0],
+    [params.slug]
+  );
   const [form, setForm] = useState({
     name: "",
     email: "",
-    date: "",
-    time: "",
-    reason: "",
+    date: "5 Oct 2024",
+    time: "12:00 PM",
+    symptoms: "General consultation",
   });
+  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState({ type: "", message: "" });
 
-  const [success, setSuccess] = useState("");
-
-  const handleChange = (
-    e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
-  ) => {
+  const handleChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setLoading(true);
+    setStatus({ type: "", message: "" });
 
     try {
       const res = await fetch("/api/appointments", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          ...form,
-          doctor: params.slug,
-        }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...form, doctor: doctor.name, status: "pending" }),
       });
-
       const data = await res.json();
 
       if (res.ok) {
-        setSuccess("Appointment booked successfully ✅");
-        setForm({
-          name: "",
-          email: "",
-          date: "",
-          time: "",
-          reason: "",
-        });
+        localStorage.setItem("userEmail", form.email);
+        setStatus({ type: "success", message: "Appointment booked successfully." });
       } else {
-        alert(data.error || "Something went wrong");
+        setStatus({ type: "error", message: data.error || "Something went wrong." });
       }
     } catch {
-      alert("Server error");
+      setStatus({ type: "error", message: "Server error. Please try again." });
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-100 to-blue-200 flex justify-center items-center px-4">
-      
-      <div className="bg-white w-full max-w-lg p-8 rounded-2xl shadow-xl">
+    <main>
+      <Navbar account />
+      <section className="page-shell auth-center">
+        <div className="auth-form-card">
+          <div className="auth-form-header">
+            <h1>Reserve Visit</h1>
+            <p>{doctor.name} - {doctor.specialization}</p>
+          </div>
 
-        <h1 className="text-3xl font-bold text-gray-800 mb-2">
-          Book Appointment 🏥
-        </h1>
+          <form className="auth-form" onSubmit={handleSubmit}>
+            <label className="auth-field">
+              <span>Full Name</span>
+              <input name="name" value={form.name} onChange={handleChange} required />
+            </label>
+            <label className="auth-field">
+              <span>Email</span>
+              <input name="email" type="email" value={form.email} onChange={handleChange} required />
+            </label>
+            <label className="auth-field">
+              <span>Date</span>
+              <input name="date" value={form.date} onChange={handleChange} required />
+            </label>
+            <label className="auth-field">
+              <span>Time</span>
+              <input name="time" value={form.time} onChange={handleChange} required />
+            </label>
+            <label className="auth-field">
+              <span>Reason</span>
+              <textarea name="symptoms" value={form.symptoms} onChange={handleChange} required />
+            </label>
 
-        <p className="text-gray-600 mb-4">
-          Doctor:{" "}
-          <span className="font-semibold capitalize">
-            {params.slug}
-          </span>
-        </p>
+            {status.message ? <p className={`form-status ${status.type}`}>{status.message}</p> : null}
 
-        {success && (
-          <p className="text-green-600 mb-4">{success}</p>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-
-          <input
-            type="text"
-            name="name"
-            placeholder="Full Name"
-            value={form.name}
-            onChange={handleChange}
-            className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-400 outline-none"
-            required
-          />
-
-          <input
-            type="email"
-            name="email"
-            placeholder="Email"
-            value={form.email}
-            onChange={handleChange}
-            className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-400 outline-none"
-            required
-          />
-
-          <input
-            type="date"
-            name="date"
-            value={form.date}
-            onChange={handleChange}
-            className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-400 outline-none"
-            required
-          />
-
-          <input
-            type="time"
-            name="time"
-            value={form.time}
-            onChange={handleChange}
-            className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-400 outline-none"
-            required
-          />
-
-          <textarea
-            name="reason"
-            placeholder="Reason for visit"
-            value={form.reason}
-            onChange={handleChange}
-            className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-400 outline-none"
-            required
-          />
-
-          <button
-            type="submit"
-            className="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 transition"
-          >
-            Confirm Appointment
-          </button>
-
-        </form>
-
-      </div>
-    </div>
+            <button type="submit" className="primary-button auth-submit" disabled={loading}>
+              {loading ? "Booking..." : "Confirm appointment"}
+            </button>
+          </form>
+        </div>
+      </section>
+      <Footer />
+    </main>
   );
 }
