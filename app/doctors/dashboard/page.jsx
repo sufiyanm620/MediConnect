@@ -2,10 +2,12 @@
 
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
+import toast from "react-hot-toast";
 import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
 
 export default function Dashboard() {
   const [appointments, setAppointments] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
 
   useEffect(() => {
@@ -18,23 +20,28 @@ export default function Dashboard() {
           setStatus(data.error || "Unable to load doctor dashboard.");
         }
       })
-      .catch(() => setStatus("Unable to load doctor dashboard."));
+      .catch(() => setStatus("Unable to load doctor dashboard."))
+      .finally(() => setLoading(false));
   }, []);
 
   const metrics = useMemo(() => {
-    const billable = appointments.filter((item) =>
-      ["approved", "completed"].includes(item.status)
+    const today = new Date().toISOString().slice(0, 10);
+    const todayAppointments = appointments.filter(
+      (item) => item.appointmentDate === today || item.date === today
     );
+    const pending = appointments.filter((item) => item.status === "pending");
     const patients = new Set(appointments.map((item) => item.email));
 
     return {
-      earnings: billable.length * 50,
       appointments: appointments.length,
+      today: todayAppointments.length,
+      pending: pending.length,
       patients: patients.size,
     };
   }, [appointments]);
 
   const updateAppointment = async (id, nextStatus) => {
+    const toastId = toast.loading("Updating appointment...");
     const res = await fetch("/api/appointments", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -44,12 +51,14 @@ export default function Dashboard() {
     if (!res.ok) {
       const data = await res.json();
       setStatus(data.error || "Unable to update appointment.");
+      toast.error(data.error || "Unable to update appointment.", { id: toastId });
       return;
     }
 
     setAppointments((items) =>
       items.map((item) => (item._id === id ? { ...item, status: nextStatus } : item))
     );
+    toast.success("Appointment updated.", { id: toastId });
   };
 
   return (
@@ -59,14 +68,19 @@ export default function Dashboard() {
         <Sidebar />
         <section className="dashboard-main">
           {status ? <p className="form-status error mb-5">{status}</p> : null}
+          {loading ? <p className="form-status mb-5">Loading doctor dashboard...</p> : null}
           <div className="metric-grid">
             <article className="metric-card">
-              <span className="metric-icon">$</span>
-              <div><strong>$ {metrics.earnings}</strong><span>Earnings</span></div>
+              <span className="metric-icon">A</span>
+              <div><strong>{metrics.appointments}</strong><span>Total appointments</span></div>
             </article>
             <article className="metric-card">
-              <span className="metric-icon">A</span>
-              <div><strong>{metrics.appointments}</strong><span>Appointments</span></div>
+              <span className="metric-icon">T</span>
+              <div><strong>{metrics.today}</strong><span>Today</span></div>
+            </article>
+            <article className="metric-card">
+              <span className="metric-icon">!</span>
+              <div><strong>{metrics.pending}</strong><span>Pending</span></div>
             </article>
             <article className="metric-card">
               <span className="metric-icon">P</span>
@@ -85,7 +99,7 @@ export default function Dashboard() {
                   </span>
                   <div>
                     <strong>{appointment.name}</strong>
-                    <span>Booking on {appointment.date} at {appointment.time}</span>
+                    <span>Booking on {appointment.appointmentDate || appointment.date} at {appointment.appointmentTime || appointment.time}</span>
                   </div>
                   {appointment.status === "pending" ? (
                     <span className="action-pair">
@@ -109,6 +123,22 @@ export default function Dashboard() {
                       {appointment.status}
                     </span>
                   )}
+                </article>
+              ))}
+            </div>
+          </section>
+
+          <section className="panel-card mt-6">
+            <div className="panel-title">Patient List</div>
+            <div className="booking-list">
+              {appointments.length === 0 ? <p className="p-6">No patients yet.</p> : null}
+              {[...new Map(appointments.map((item) => [item.email, item])).values()].map((patient) => (
+                <article className="booking-row" key={patient.email}>
+                  <div>
+                    <strong>{patient.name}</strong>
+                    <span>{patient.email}</span>
+                  </div>
+                  <span className={`status-pill ${patient.status}`}>{patient.status}</span>
                 </article>
               ))}
             </div>

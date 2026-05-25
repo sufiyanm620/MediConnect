@@ -9,6 +9,28 @@ import { doctors, specialties } from "../lib/doctors";
 
 const specialtyInitials = ["+", "M", "D", "P", "N", "G"];
 
+const stats = [
+  ["10k+", "appointments coordinated"],
+  ["96%", "patient satisfaction"],
+  ["24/7", "AI care guidance"],
+  ["35+", "clinic workflows supported"],
+];
+
+const testimonials = [
+  {
+    quote: "Booking a specialist felt premium and clear. I could compare doctors and confirm my slot in minutes.",
+    name: "Aisha Khan",
+  },
+  {
+    quote: "The doctor dashboard gives me appointment status, patient count, and booking actions in one focused view.",
+    name: "Dr. Sameer Kulkarni",
+  },
+  {
+    quote: "The admin panel makes it simple to manage doctors, patients, and appointments without switching systems.",
+    name: "Nikita Rao",
+  },
+];
+
 export default function HomePage() {
   return (
     <main>
@@ -18,9 +40,9 @@ export default function HomePage() {
         <div className="hero-card">
           <div className="hero-content">
             <h1>
-              Book Appointment
+              AI-powered care
               <br />
-              With Trusted Doctors
+              for modern clinics
             </h1>
             <div className="hero-support">
               <div className="avatar-stack" aria-hidden="true">
@@ -29,19 +51,19 @@ export default function HomePage() {
                 <span />
               </div>
               <p>
-                Meet verified doctors, compare specialities, and reserve visits
+                Discover verified Indian doctors, compare specialities, and reserve visits
                 <br />
-                hassle-free.
+                through a secure role-based healthcare platform.
               </p>
             </div>
             <Link href="/doctors" className="primary-button hero-button">
-              Book appointment →
+              Explore doctors →
             </Link>
           </div>
           <div className="hero-image-wrap">
             <Image
               src="/imagegroup.avif"
-              alt="PrimeMed care team"
+              alt="MediNova AI care team"
               width={900}
               height={620}
               priority
@@ -56,8 +78,8 @@ export default function HomePage() {
           <div className="section-heading">
             <h2>Find by Speciality</h2>
             <p>
-              Simply browse through our extensive list of trusted doctors,
-              schedule your appointment hassle-free.
+              Search by care type, review availability, and move from discovery
+              to booking with fewer steps.
             </p>
           </div>
 
@@ -72,11 +94,22 @@ export default function HomePage() {
         </div>
       </section>
 
+      <section className="page-shell">
+        <div className="stats-grid">
+          {stats.map(([value, label]) => (
+            <article className="stat-card" key={label}>
+              <strong>{value}</strong>
+              <span>{label}</span>
+            </article>
+          ))}
+        </div>
+      </section>
+
       <section className="section-block">
         <div className="page-shell">
           <div className="section-heading">
             <h2>Top Doctors to Book</h2>
-            <p>Simply browse through our extensive list of trusted doctors.</p>
+            <p>Curated doctors across general care, dermatology, neurology, pediatrics, and more.</p>
           </div>
 
           <div className="doctor-grid">
@@ -94,12 +127,45 @@ export default function HomePage() {
       </section>
 
       <section className="page-shell">
+        <div className="ai-banner">
+          <div>
+            <span className="eyebrow">MediNova AI assistant</span>
+            <h2>Turn symptoms, history, and booking needs into smarter care journeys.</h2>
+            <p>
+              The platform is ready for an AI assistant layer that can guide patients,
+              summarize health notes, and help clinics prioritize follow-ups.
+            </p>
+          </div>
+          <Link href="/login" className="primary-button">
+            Start secure access
+          </Link>
+        </div>
+      </section>
+
+      <section className="section-block">
+        <div className="page-shell">
+          <div className="section-heading">
+            <h2>Trusted by care teams</h2>
+            <p>Role-based workflows for patients, doctors, and administrators.</p>
+          </div>
+          <div className="testimonial-grid">
+            {testimonials.map((item) => (
+              <article className="testimonial-card" key={item.name}>
+                <p>“{item.quote}”</p>
+                <strong>{item.name}</strong>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="page-shell">
         <div className="cta-banner">
           <div>
             <h2>
-              Start your care plan
+              Build your care network
               <br />
-              with 100+ trusted doctors
+              with trusted specialists
             </h2>
             <Link href="/signup" className="primary-button hero-button mt-7">
               Create account

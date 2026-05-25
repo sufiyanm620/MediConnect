@@ -6,6 +6,7 @@ import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
 
 export default function Profile() {
   const [doctor, setDoctor] = useState(null);
+  const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
 
   useEffect(() => {
@@ -22,35 +23,73 @@ export default function Profile() {
       .catch(() => setStatus("Unable to load doctor profile."));
   }, []);
 
+  const updateField = (key, value) => {
+    setDoctor((current) => ({ ...current, [key]: value }));
+  };
+
+  const saveProfile = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    setStatus("");
+
+    const res = await fetch("/api/doctors/me", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(doctor),
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      setStatus(data.error || "Unable to update doctor profile.");
+      setSaving(false);
+      return;
+    }
+
+    setDoctor(data.doctor);
+    setStatus("Profile updated.");
+    setSaving(false);
+  };
+
   return (
     <main className="dashboard-shell">
       <DashboardTopbar role="Doctor" />
       <div className="dashboard-layout">
         <Sidebar />
         <section className="dashboard-main">
-          {status ? <p className="form-status error mb-5">{status}</p> : null}
+          {status ? <p className={`form-status ${status.includes("updated") ? "success" : "error"} mb-5`}>{status}</p> : null}
           {!doctor && !status ? <p>Loading profile...</p> : null}
           {doctor ? (
-            <div className="doctor-profile-card">
+            <form className="doctor-profile-card" onSubmit={saveProfile}>
               <Image src={doctor.image || "/doctor.png"} alt={doctor.name} width={360} height={360} />
-              <div className="doctor-profile-details">
-                <h1 className="mb-2 text-4xl font-bold">{doctor.name}</h1>
-                <p className="mb-5 text-xl text-[#555b66]">
-                  {doctor.degree} - {doctor.specialization} <span className="pill">{doctor.experience} Years</span>
-                </p>
-                <p className="mb-3 font-bold">About :</p>
-                <p className="profile-copy">{doctor.focus}</p>
-                <p className="fee-line">Appointment fee: {doctor.fees}</p>
-                <p className="mt-5">
-                  <strong>Address:</strong> {doctor.address?.[0] || "Not added"}
-                  <br />
-                  <span className="ml-[72px]">{doctor.address?.[1] || ""}</span>
-                </p>
-                <label className="checkbox-row mt-7">
-                  <input type="checkbox" checked={doctor.availability === "Available"} readOnly /> Available
+              <div className="doctor-profile-details auth-form">
+                <label className="auth-field">
+                  <span>Name</span>
+                  <input value={doctor.name || ""} onChange={(e) => updateField("name", e.target.value)} />
                 </label>
+                <label className="auth-field">
+                  <span>Degree</span>
+                  <input value={doctor.degree || ""} onChange={(e) => updateField("degree", e.target.value)} />
+                </label>
+                <label className="auth-field">
+                  <span>Fees</span>
+                  <input value={doctor.fees || ""} onChange={(e) => updateField("fees", e.target.value)} />
+                </label>
+                <label className="auth-field">
+                  <span>About</span>
+                  <textarea value={doctor.focus || ""} onChange={(e) => updateField("focus", e.target.value)} />
+                </label>
+                <label className="checkbox-row mt-3">
+                  <input
+                    type="checkbox"
+                    checked={doctor.availability === "Available"}
+                    onChange={(e) => updateField("availability", e.target.checked ? "Available" : "Unavailable")}
+                  /> Available
+                </label>
+                <button className="primary-button auth-submit" type="submit" disabled={saving}>
+                  {saving ? "Saving..." : "Save profile"}
+                </button>
               </div>
-            </div>
+            </form>
           ) : null}
         </section>
       </div>

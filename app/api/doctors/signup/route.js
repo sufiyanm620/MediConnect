@@ -1,0 +1,100 @@
+import { NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
+import { connectDB } from "@/lib/mongodb";
+import Doctor from "@/models/Doctor";
+import { createRoleToken, setAuthCookie } from "@/lib/auth";
+import {
+  isValidEmail,
+  jsonError,
+  normalizeEmail,
+  normalizeNumber,
+  normalizeText,
+  readJson,
+  serializeMongoDocument,
+} from "@/lib/api";
+
+function makeSlug(name) {
+  return normalizeText(name)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function withoutPassword(doctor) {
+  const safeDoctor = doctor.toObject ? doctor.toObject() : { ...doctor };
+  delete safeDoctor.password;
+  return safeDoctor;
+}
+
+export async function POST(req) {
+  try {
+    const body = await readJson(req);
+
+    if (!body) {
+      return jsonError("Invalid request body");
+    }
+
+    const name = normalizeText(body.name);
+    const email = normalizeEmail(body.email);
+    const password = normalizeText(body.password);
+    const specialization = normalizeText(body.specialization);
+    const fees = normalizeText(body.fees) || "$50";
+
+    if (!name || !email || !password || !specialization) {
+      return jsonError("Name, email, password, and specialization are required");
+    }
+
+    if (!isValidEmail(email)) {
+      return jsonError("Valid email is required");
+    }
+
+    if (password.length < 6) {
+      return jsonError("Password must be at least 6 characters");
+    }
+
+    await connectDB();
+
+    const doctor = await Doctor.create({
+      name,
+      slug: makeSlug(name),
+      email,
+      password: await bcrypt.hash(password, 10),
+      specialization,
+      degree: normalizeText(body.degree) || "MBBS",
+      experience: normalizeNumber(body.experience, 1),
+      fees,
+      location: normalizeText(body.location),
+      focus: normalizeText(body.focus),
+      image: normalizeText(body.image) || "/doctor.png",
+      availability: "Available",
+      availabilityTimings: normalizeText(body.availabilityTimings) || "09:00 AM - 05:00 PM",
+      address: Array.isArray(body.address) ? body.address.map(normalizeText).filter(Boolean) : [],
+      source: "doctor-signup",
+    });
+
+    const token = createRoleToken({
+      role: "doctor",
+      id: doctor._id.toString(),
+      email: doctor.email,
+      name: doctor.name,
+    });
+    const response = NextResponse.json(
+      {
+        message: "Doctor account created",
+        token,
+        doctor: serializeMongoDocument(withoutPassword(doctor)),
+      },
+      { status: 201 }
+    );
+
+    setAuthCookie(response, "doctorToken", token);
+
+    return response;
+  } catch (error) {
+    if (error?.code === 11000) {
+      return jsonError("Doctor already exists", 409);
+    }
+
+    return jsonError("Doctor signup failed", 500);
+  }
+}

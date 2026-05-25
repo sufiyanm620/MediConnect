@@ -12,6 +12,7 @@ export default function AdminDashboard() {
     patients: 0,
     latestBookings: [],
   });
+  const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
 
   useEffect(() => {
@@ -25,7 +26,8 @@ export default function AdminDashboard() {
 
         setStats(data);
       })
-      .catch(() => setStatus("Unable to load dashboard stats."));
+      .catch(() => setStatus("Unable to load dashboard stats."))
+      .finally(() => setLoading(false));
   }, []);
 
   return (
@@ -35,6 +37,7 @@ export default function AdminDashboard() {
         <Sidebar role="admin" />
         <section className="dashboard-main">
           {status ? <p className="form-status error">{status}</p> : null}
+          {loading ? <p className="form-status">Loading admin dashboard...</p> : null}
           <div className="metric-grid">
             <article className="metric-card">
               <span className="metric-icon">+</span>

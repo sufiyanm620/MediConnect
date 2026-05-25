@@ -8,8 +8,9 @@ export default function Footer() {
           <div>
             <Logo />
             <p>
-              PrimeMed helps patients discover verified doctors, compare care
-              options, and book visits with a calm, modern experience.
+              MediNova AI brings intelligent doctor discovery, appointment
+              booking, and role-based healthcare dashboards into one premium
+              platform.
             </p>
           </div>
           <div>
@@ -25,7 +26,7 @@ export default function Footer() {
             <p>greatstackdev@gmail.com</p>
           </div>
         </div>
-        <p className="footer-copy">Copyright 2024 @ PrimeMed Health - All Right Reserved.</p>
+        <p className="footer-copy">Copyright 2026 @ MediNova AI Health - All Right Reserved.</p>
       </div>
     </footer>
   );

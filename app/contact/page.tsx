@@ -11,19 +11,19 @@ export default function ContactPage() {
           <h2>Contact Us</h2>
         </div>
         <div className="contact-hero">
-          <Image src="/doctor.png" alt="PrimeMed support doctor" width={620} height={520} />
+          <Image src="/doctor.png" alt="MediNova AI support doctor" width={620} height={520} />
           <div className="content-copy">
             <div>
               <h3 className="text-xl font-bold text-[#111827]">Our Office</h3>
-              <p>54709 Willms Station, Suite 350, Washington, USA</p>
+              <p>MediNova AI Care Hub, Bengaluru, Karnataka, India</p>
             </div>
             <div>
               <h3 className="text-xl font-bold text-[#111827]">Contact</h3>
-              <p>Tel: +1-212-456-7890</p>
-              <p>Email: greatstackdev@gmail.com</p>
+              <p>Tel: +91-98765-43210</p>
+              <p>Email: care@medinova.ai</p>
             </div>
             <div>
-              <h3 className="text-xl font-bold text-[#111827]">Careers at PrimeMed</h3>
+              <h3 className="text-xl font-bold text-[#111827]">Careers at MediNova AI</h3>
               <p>Learn more about our teams and current openings.</p>
             </div>
           </div>

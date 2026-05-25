@@ -44,6 +44,20 @@ export default function DoctorList() {
     );
   };
 
+  const deleteDoctor = async (doctor) => {
+    const res = await fetch(`/api/doctors/${doctor._id}`, {
+      method: "DELETE",
+    });
+
+    if (!res.ok) {
+      const data = await res.json();
+      setStatus(data.error || "Unable to delete doctor.");
+      return;
+    }
+
+    setDoctors((items) => items.filter((item) => item._id !== doctor._id));
+  };
+
   return (
     <main className="dashboard-shell">
       <DashboardTopbar role="Admin" />
@@ -65,6 +79,13 @@ export default function DoctorList() {
                       onChange={() => toggleAvailability(doctor)}
                     /> Available
                   </label>
+                  <button
+                    className="danger-button rounded-md mt-3"
+                    type="button"
+                    onClick={() => deleteDoctor(doctor)}
+                  >
+                    Delete doctor
+                  </button>
                 </div>
               </article>
             ))}

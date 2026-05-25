@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Doctors | PrimeMed",
-  description: "Browse specialists and book appointments with PrimeMed.",
+  title: "Doctors | MediNova AI",
+  description: "Browse specialists and book appointments with MediNova AI.",
 };
 
 export default function DoctorsLayout({

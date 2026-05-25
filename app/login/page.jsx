@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Navbar from "../components/navbar";
 
 const roles = [
@@ -10,6 +11,7 @@ const roles = [
 ];
 
 export default function LoginPage() {
+  const searchParams = useSearchParams();
   const [role, setRole] = useState("patient");
   const [createAccount, setCreateAccount] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", password: "" });
@@ -47,20 +49,20 @@ export default function LoginPage() {
       if (res.ok) {
         if (role === "admin") {
           localStorage.setItem("adminToken", data.token);
-          window.location.href = "/admin/dashboard";
+          window.location.href = searchParams.get("next") || "/admin/dashboard";
           return;
         }
 
         if (role === "doctor") {
           localStorage.setItem("doctorToken", data.token);
           localStorage.setItem("doctorEmail", data.doctor.email);
-          window.location.href = "/doctors/dashboard";
+          window.location.href = searchParams.get("next") || "/doctor/dashboard";
           return;
         }
 
         if (!createAccount) {
           localStorage.setItem("userEmail", data.email);
-          window.location.href = "/my-appointments";
+          window.location.href = searchParams.get("next") || "/appointments";
           return;
         }
         setStatus({ type: "success", message: "Account created successfully." });

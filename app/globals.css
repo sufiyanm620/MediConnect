@@ -1272,3 +1272,465 @@ button {
     height: 220px;
   }
 }
+
+/* MediNova AI premium theme overrides */
+:root {
+  --primary: #6d7cff;
+  --primary-dark: #5664e8;
+  --accent: #22d3ee;
+  --ink: #f8fbff;
+  --text: #dbeafe;
+  --muted: #9fb0c7;
+  --line: rgba(148, 163, 184, 0.22);
+  --soft: rgba(109, 124, 255, 0.16);
+  --panel: rgba(15, 23, 42, 0.72);
+  --success: #34d399;
+  --danger: #fb7185;
+}
+
+body {
+  color: var(--text);
+  background:
+    radial-gradient(circle at 18% -10%, rgba(34, 211, 238, 0.22), transparent 34%),
+    radial-gradient(circle at 88% 8%, rgba(168, 85, 247, 0.22), transparent 32%),
+    linear-gradient(135deg, #060914 0%, #0d1328 48%, #101528 100%);
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 72px 72px;
+  mask-image: linear-gradient(to bottom, black, transparent 75%);
+}
+
+.glass-card,
+.hero-card,
+.auth-form-card,
+.profile-info-panel,
+.profile-photo-panel,
+.cta-banner,
+.ai-banner,
+.stat-card,
+.testimonial-card,
+.doctor-card,
+.value-grid,
+.panel-card,
+.table-card,
+.admin-form-card,
+.doctor-admin-card,
+.doctor-profile-card,
+.dashboard-topbar,
+.dashboard-sidebar,
+.metric-card,
+.profile-menu-panel {
+  border: 1px solid var(--line);
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.84), rgba(15, 23, 42, 0.52));
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px);
+}
+
+.site-header {
+  padding-top: 24px;
+}
+
+.site-nav {
+  position: sticky;
+  top: 16px;
+  z-index: 30;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: rgba(5, 10, 24, 0.72);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(18px);
+}
+
+.brand {
+  color: #ffffff;
+  font-size: 25px;
+}
+
+.brand-icon {
+  border-radius: 14px;
+  background: linear-gradient(135deg, #22d3ee, #6d7cff 52%, #a855f7);
+  box-shadow: 0 0 28px rgba(34, 211, 238, 0.36);
+}
+
+.nav-links {
+  color: #c7d2fe;
+  text-transform: uppercase;
+  letter-spacing: 0;
+  font-size: 13px;
+}
+
+.nav-links a.active::after,
+.nav-links a:hover::after {
+  background: linear-gradient(90deg, #22d3ee, #a855f7);
+}
+
+.primary-button {
+  color: #ffffff;
+  background: linear-gradient(135deg, #22d3ee, #6d7cff 56%, #a855f7);
+  box-shadow: 0 14px 34px rgba(109, 124, 255, 0.32);
+}
+
+.primary-button:hover,
+.doctor-card:hover {
+  transform: translateY(-3px);
+}
+
+.secondary-button,
+.outline-button,
+.danger-button {
+  color: #dbeafe;
+  background: rgba(15, 23, 42, 0.66);
+  border: 1px solid var(--line);
+}
+
+.hero-card {
+  min-height: 520px;
+  border-radius: 28px;
+  background:
+    radial-gradient(circle at 74% 20%, rgba(34, 211, 238, 0.22), transparent 30%),
+    linear-gradient(135deg, rgba(13, 20, 44, 0.92), rgba(41, 29, 81, 0.74));
+}
+
+.hero-content {
+  padding: 88px 0 70px 64px;
+}
+
+.hero-content h1,
+.cta-banner h2,
+.ai-banner h2 {
+  color: #ffffff;
+  letter-spacing: 0;
+}
+
+.hero-support {
+  color: #cbd5e1;
+}
+
+.hero-button {
+  color: #08111f;
+  background: #ffffff;
+  box-shadow: 0 14px 34px rgba(255, 255, 255, 0.12);
+}
+
+.hero-image-wrap {
+  height: 520px;
+}
+
+.hero-image-wrap img,
+.cta-banner img {
+  filter: saturate(1.04) contrast(1.04);
+}
+
+.section-heading h2,
+.auth-form-header h1,
+.auth-form-header h2,
+.profile-info-panel h1,
+.footer h3,
+.dashboard-page-title h1 {
+  color: #ffffff;
+}
+
+.section-heading p,
+.content-copy,
+.content-copy p,
+.footer p,
+.footer a,
+.doctor-card p,
+.profile-copy,
+.auth-form-header p,
+.auth-footer,
+.metric-card span,
+.booking-row span,
+.data-table td {
+  color: var(--muted);
+}
+
+.specialty-icon {
+  background: linear-gradient(135deg, rgba(34, 211, 238, 0.18), rgba(168, 85, 247, 0.18));
+  color: #67e8f9;
+  border: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.doctor-card,
+.doctor-admin-card {
+  border-radius: 22px;
+}
+
+.doctor-card-image,
+.doctor-admin-card img,
+.about-hero img,
+.contact-hero img {
+  background: linear-gradient(135deg, rgba(34, 211, 238, 0.12), rgba(109, 124, 255, 0.16));
+}
+
+.doctor-card h3,
+.doctor-admin-card h3,
+.available,
+.fee-line,
+.profile-info-panel strong {
+  color: #f8fbff;
+}
+
+.available::before {
+  box-shadow: 0 0 12px currentColor;
+}
+
+.stats-grid,
+.testimonial-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.stat-card,
+.testimonial-card {
+  border-radius: 24px;
+  padding: 24px;
+}
+
+.stat-card strong {
+  display: block;
+  color: #ffffff;
+  font-size: 34px;
+}
+
+.stat-card span,
+.testimonial-card p,
+.testimonial-card strong {
+  color: var(--muted);
+}
+
+.testimonial-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.testimonial-card p {
+  margin: 0 0 18px;
+  line-height: 1.7;
+}
+
+.testimonial-card strong {
+  color: #ffffff;
+}
+
+.ai-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  margin: 18px 0 36px;
+  padding: 34px;
+  border-radius: 28px;
+  background:
+    radial-gradient(circle at 10% 10%, rgba(34, 211, 238, 0.24), transparent 35%),
+    linear-gradient(135deg, rgba(15, 23, 42, 0.9), rgba(42, 33, 75, 0.68));
+}
+
+.eyebrow {
+  display: inline-flex;
+  margin-bottom: 12px;
+  color: #67e8f9;
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.ai-banner h2 {
+  max-width: 740px;
+  margin: 0;
+  font-size: clamp(28px, 3vw, 44px);
+  line-height: 1.12;
+}
+
+.ai-banner p {
+  max-width: 720px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+.auth-form-card,
+.profile-info-panel,
+.profile-photo-panel,
+.admin-form-card,
+.doctor-profile-card {
+  border-radius: 24px;
+}
+
+.login-tabs {
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.auth-field {
+  color: #cbd5e1;
+}
+
+.auth-field input,
+.auth-field select,
+.auth-field textarea,
+.day-pill,
+.time-pill {
+  color: #e2e8f0;
+  background: rgba(2, 6, 23, 0.46);
+  border: 1px solid var(--line);
+}
+
+.auth-field input:focus,
+.auth-field select:focus,
+.auth-field textarea:focus {
+  border-color: rgba(34, 211, 238, 0.7);
+  box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.1);
+}
+
+.profile-photo-panel {
+  background: linear-gradient(135deg, rgba(34, 211, 238, 0.14), rgba(168, 85, 247, 0.14));
+}
+
+.verified,
+.day-pill.active,
+.time-pill.active {
+  background: linear-gradient(135deg, #22d3ee, #6d7cff 56%, #a855f7);
+  border-color: transparent;
+}
+
+.dashboard-shell {
+  background:
+    radial-gradient(circle at 76% 4%, rgba(168, 85, 247, 0.16), transparent 32%),
+    linear-gradient(135deg, #060914, #0d1328);
+}
+
+.dashboard-layout {
+  grid-template-columns: 280px minmax(0, 1fr);
+}
+
+.dashboard-topbar,
+.dashboard-sidebar {
+  background: rgba(6, 10, 24, 0.82);
+}
+
+.dashboard-nav a {
+  color: #cbd5e1;
+  font-size: 17px;
+}
+
+.dashboard-nav a.active,
+.dashboard-nav a:hover {
+  background: rgba(109, 124, 255, 0.13);
+  border-right-color: #22d3ee;
+}
+
+.nav-icon,
+.metric-icon {
+  border-color: var(--line);
+  color: #67e8f9;
+  background: rgba(34, 211, 238, 0.12);
+}
+
+.metric-card,
+.panel-card,
+.table-card {
+  border-radius: 20px;
+}
+
+.metric-card strong,
+.panel-title,
+.data-table th {
+  color: #ffffff;
+}
+
+.data-table,
+.doctor-profile-details {
+  background: transparent;
+}
+
+.data-table th,
+.data-table td {
+  border-color: var(--line);
+}
+
+.round-action {
+  background: rgba(251, 113, 133, 0.12);
+  color: #fda4af;
+}
+
+.round-action.accept {
+  background: rgba(52, 211, 153, 0.12);
+  color: #86efac;
+}
+
+.toast,
+.form-status.success,
+.form-status.error {
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid var(--line);
+  color: #e2e8f0;
+}
+
+.form-status.success {
+  color: #86efac;
+}
+
+.form-status.error {
+  color: #fda4af;
+}
+
+@media (max-width: 1100px) {
+  .stats-grid,
+  .testimonial-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .hero-card,
+  .cta-banner,
+  .ai-banner {
+    border-radius: 22px;
+  }
+}
+
+@media (max-width: 760px) {
+  .site-nav {
+    position: static;
+  }
+
+  .hero-content,
+  .cta-banner > div {
+    padding: 32px 24px;
+  }
+
+  .stats-grid,
+  .testimonial-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ai-banner {
+    display: grid;
+    padding: 24px;
+  }
+
+  .dashboard-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 12px;
+  }
+
+  .dashboard-nav a {
+    min-height: 54px;
+    padding: 0 14px;
+    border: 1px solid transparent;
+    border-radius: 14px;
+    font-size: 14px;
+  }
+}

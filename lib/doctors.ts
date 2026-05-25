@@ -25,8 +25,8 @@ export const specialties = [
 
 export const doctors: Doctor[] = [
   {
-    slug: "dr-ayushi-pandey",
-    name: "Dr. Ayushi Pandey",
+    slug: "dr-ananya-sharma",
+    name: "Dr. Ananya Sharma",
     specialization: "General physician",
     degree: "MBBS",
     experience: 4,
@@ -36,13 +36,13 @@ export const doctors: Doctor[] = [
     rating: 4.9,
     patients: "1.8k+ patients",
     focus:
-      "Dr. Ayushi Pandey focuses on preventive care, early diagnosis, and clear treatment plans that help patients feel informed at every visit.",
+      "Dr. Ananya Sharma focuses on preventive care, early diagnosis, and clear treatment plans that help patients feel informed at every visit.",
     image: "/image10.png",
     address: ["24 wellness avenue", "Care wing, floor 2"],
   },
   {
-    slug: "dr-mohd-sufiyan",
-    name: "Dr. Mohd Sufiyan",
+    slug: "dr-rohan-mehta",
+    name: "Dr. Rohan Mehta",
     specialization: "Neurologist",
     degree: "MBBS",
     experience: 6,
@@ -56,8 +56,8 @@ export const doctors: Doctor[] = [
     address: ["18 neuro care road", "PrimeMed clinic, floor 3"],
   },
   {
-    slug: "dr-anushka",
-    name: "Dr. Anushka",
+    slug: "dr-priya-nair",
+    name: "Dr. Priya Nair",
     specialization: "Dermatologist",
     degree: "MBBS",
     experience: 3,
@@ -71,8 +71,8 @@ export const doctors: Doctor[] = [
     address: ["14 bloom street", "Dermatology suite 204"],
   },
   {
-    slug: "dr-mohd-arman",
-    name: "Dr. Mohd Arman",
+    slug: "dr-arjun-reddy",
+    name: "Dr. Arjun Reddy",
     specialization: "Pediatricians",
     degree: "MBBS",
     experience: 5,
@@ -86,8 +86,8 @@ export const doctors: Doctor[] = [
     address: ["32 child care lane", "Pediatric wing"],
   },
   {
-    slug: "dr-shreya",
-    name: "Dr. Shreya",
+    slug: "dr-neha-iyer",
+    name: "Dr. Neha Iyer",
     specialization: "Gynecologist",
     degree: "MBBS",
     experience: 5,
@@ -101,8 +101,8 @@ export const doctors: Doctor[] = [
     address: ["8 clarity road", "Women's care wing"],
   },
   {
-    slug: "dr-vasi-ahmed",
-    name: "Dr. Vasi Ahmed",
+    slug: "dr-kabir-khan",
+    name: "Dr. Kabir Khan",
     specialization: "Gastroenterologist",
     degree: "MBBS",
     experience: 8,
@@ -116,8 +116,8 @@ export const doctors: Doctor[] = [
     address: ["20 digestive care street", "Gastro clinic"],
   },
   {
-    slug: "dr-shailendra-yadav",
-    name: "Dr. Shailendra Yadav",
+    slug: "dr-vikram-singh",
+    name: "Dr. Vikram Singh",
     specialization: "General physician",
     degree: "MBBS",
     experience: 7,
@@ -131,8 +131,8 @@ export const doctors: Doctor[] = [
     address: ["11 wellness circle", "Consultation room 4"],
   },
   {
-    slug: "dr-tushar-panwar",
-    name: "Dr. Tushar Panwar",
+    slug: "dr-sneha-patel",
+    name: "Dr. Sneha Patel",
     specialization: "Dermatologist",
     degree: "MBBS",
     experience: 4,
@@ -146,8 +146,8 @@ export const doctors: Doctor[] = [
     address: ["44 skin care road", "Dermatology suite"],
   },
   {
-    slug: "dr-piyush",
-    name: "Dr. Piyush",
+    slug: "dr-amit-verma",
+    name: "Dr. Amit Verma",
     specialization: "Pediatricians",
     degree: "MBBS",
     experience: 5,
@@ -161,8 +161,8 @@ export const doctors: Doctor[] = [
     address: ["27 child wellness road", "PrimeMed pediatric room"],
   },
   {
-    slug: "dr-krishna-kumar",
-    name: "Dr. Krishna Kumar",
+    slug: "dr-kavita-joshi",
+    name: "Dr. Kavita Joshi",
     specialization: "General physician",
     degree: "MBBS",
     experience: 9,

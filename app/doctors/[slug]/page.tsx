@@ -110,7 +110,7 @@ export default function DoctorProfile() {
         <div className="page-shell">
           <div className="section-heading">
             <h2>Related Doctors</h2>
-            <p>More PrimeMed doctors with similar care expertise.</p>
+            <p>More MediNova AI doctors with similar care expertise.</p>
           </div>
           <div className="doctor-grid">
             {(related.length ? related : doctors.slice(0, 5)).map((entry) => (

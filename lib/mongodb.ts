@@ -1,27 +1,47 @@
-import { MongoClient } from "mongodb";
+import mongoose from "mongoose";
 
-const uri = process.env.MONGODB_URI as string;
+const MONGODB_URI = process.env.MONGODB_URI!;
 
-if (!uri) {
-  throw new Error("Please add MONGODB_URI to .env.local");
+if (!MONGODB_URI) {
+  throw new Error("Please add MONGODB_URI in .env.local");
 }
 
-/* =========================
-GLOBAL CACHE (for Next.js dev)
-========================= */
+interface MongooseCache {
+  conn: typeof mongoose | null;
+  promise: Promise<typeof mongoose> | null;
+}
+
 declare global {
-  var _mongoClientPromise: Promise<MongoClient> | undefined;
+  var mongooseCache: MongooseCache;
 }
 
-const clientPromise: Promise<MongoClient> =
-  global._mongoClientPromise ?? new MongoClient(uri).connect();
+let cached = global.mongooseCache;
 
-global._mongoClientPromise = clientPromise;
+if (!cached) {
+  cached = global.mongooseCache = {
+    conn: null,
+    promise: null,
+  };
+}
 
-/* =========================
-CONNECT FUNCTION
-========================= */
 export async function connectDB() {
-  const client = await clientPromise;
-  return client.db("medical"); // your DB name
+  if (cached.conn) {
+    return cached.conn;
+  }
+
+  if (!cached.promise) {
+    cached.promise = mongoose.connect(MONGODB_URI, {
+      bufferCommands: false,
+      serverSelectionTimeoutMS: 10000,
+    });
+  }
+
+  try {
+    cached.conn = await cached.promise;
+  } catch (error) {
+    cached.promise = null;
+    throw error;
+  }
+
+  return cached.conn;
 }

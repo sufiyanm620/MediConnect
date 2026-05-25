@@ -1,8 +1,9 @@
 import "./globals.css";
+import { Toaster } from "react-hot-toast";
 
 export const metadata = {
-  title: "PrimeMed",
-  description: "Modern doctor appointment booking system",
+  title: "MediNova AI",
+  description: "AI-powered healthcare and doctor appointment platform",
 };
 
 export default function RootLayout({
@@ -12,7 +13,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        {children}
+        <Toaster position="top-right" toastOptions={{ duration: 3200 }} />
+      </body>
     </html>
   );
 }

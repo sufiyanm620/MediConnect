@@ -1,7 +1,9 @@
-import { connectDB } from "../../../../lib/mongodb";
+import { connectDB } from "@/lib/mongodb";
 import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
-import { jsonError, normalizeEmail, normalizeText, readJson } from "@/lib/api";
+import User from "@/models/User";
+import { createToken, setAuthCookie } from "@/lib/auth";
+import { isValidEmail, jsonError, normalizeEmail, normalizeText, readJson } from "@/lib/api";
 
 export async function POST(req) {
   try {
@@ -18,9 +20,13 @@ export async function POST(req) {
       return jsonError("Email and password are required");
     }
 
-    const db = await connectDB();
+    if (!isValidEmail(email)) {
+      return jsonError("Valid email is required");
+    }
 
-    const user = await db.collection("users").findOne({ email });
+    await connectDB();
+
+    const user = await User.findOne({ email });
 
     if (!user) {
       return jsonError("Invalid email or password", 401);
@@ -32,15 +38,21 @@ export async function POST(req) {
       return jsonError("Invalid email or password", 401);
     }
 
-    return NextResponse.json({
+    const token = createToken(user);
+    const response = NextResponse.json({
       message: "Login successful",
+      token,
       user: {
-        _id: user._id,
+        _id: user._id.toString(),
         name: user.name,
         email: user.email,
       },
     });
+
+    setAuthCookie(response, "patientToken", token);
+
+    return response;
   } catch {
-    return NextResponse.json({ error: "Server error" }, { status: 500 });
+    return NextResponse.json({ error: "Login failed" }, { status: 500 });
   }
 }

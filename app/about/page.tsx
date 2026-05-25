@@ -26,21 +26,21 @@ export default function AboutPage() {
           <h2>About Us</h2>
         </div>
         <div className="about-hero">
-          <Image src="/imagegroup.avif" alt="PrimeMed care team" width={720} height={520} unoptimized />
+          <Image src="/imagegroup.avif" alt="MediNova AI care team" width={720} height={520} unoptimized />
           <div className="content-copy">
             <p>
-              Welcome to PrimeMed, your trusted partner in managing healthcare
-              appointments simply and confidently.
+              Welcome to MediNova AI, a modern healthcare platform for booking
+              appointments, discovering trusted doctors, and managing care journeys
+              with role-based dashboards.
             </p>
             <p>
-              PrimeMed connects patients with experienced doctors across multiple
-              specialities. Our goal is to make booking, tracking, and managing
-              appointments smooth for patients, doctors, and administrators.
+              MediNova AI connects patients with experienced Indian doctors across
+              multiple specialities. Our goal is to make booking, tracking, and
+              managing appointments smooth for patients, doctors, and administrators.
             </p>
             <p>
-              We are committed to improving access to healthcare through a clean
-              digital experience, transparent doctor details, and reliable booking
-              flows.
+              We combine a premium medical interface, AI-ready care workflows, and
+              secure authentication so clinics can operate with confidence.
             </p>
           </div>
         </div>

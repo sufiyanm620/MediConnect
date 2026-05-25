@@ -17,9 +17,9 @@ const links = [
 
 export function Logo() {
   return (
-    <Link href="/" className="brand" aria-label="PrimeMed home">
+    <Link href="/" className="brand" aria-label="MediNova AI home">
       <span className="brand-icon" />
-      <span>PrimeMed</span>
+      <span>MediNova AI</span>
     </Link>
   );
 }
@@ -58,8 +58,8 @@ export default function Navbar({ account = false }: NavbarProps) {
               <span>⌄</span>
             </button>
             <div className="profile-menu-panel">
-              <Link href="/doctors/profile">My Profile</Link>
-              <Link href="/my-appointments">My Appointments</Link>
+              <Link href="/profile">My Profile</Link>
+              <Link href="/appointments">My Appointments</Link>
               <button type="button" onClick={logout}>
                 Logout
               </button>
