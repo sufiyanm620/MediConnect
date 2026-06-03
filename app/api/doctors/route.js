@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
-import { doctors as defaultDoctors } from "@/lib/doctors";
 import { connectDB } from "@/lib/mongodb";
 import { verifyAdminRequest } from "@/lib/admin-auth";
 import Doctor from "@/models/Doctor";
@@ -57,27 +56,13 @@ function normalizeDoctorInput(body) {
   };
 }
 
-async function seedDoctorsIfEmpty() {
-  const existingCount = await Doctor.estimatedDocumentCount();
-
-  if (existingCount > 0) {
-    return;
-  }
-
-  await Doctor.insertMany(
-    defaultDoctors.map((doctor) => ({
-      ...doctor,
-      source: "seed",
-    }))
-  );
-}
-
 export async function GET() {
   try {
     await connectDB();
-    await seedDoctorsIfEmpty();
 
-    const doctors = await Doctor.find({}).sort({ createdAt: 1, name: 1 });
+    const doctors = await Doctor.find({ availability: { $ne: "Blocked" } })
+      .sort({ createdAt: -1, name: 1 })
+      .lean();
 
     return NextResponse.json(serializeMongoDocuments(doctors.map(withoutPassword)));
   } catch {
@@ -119,10 +104,10 @@ export async function POST(req) {
     }
 
     await connectDB();
-    await seedDoctorsIfEmpty();
 
     const createdDoctor = await Doctor.create({
       ...doctor,
+      role: "doctor",
       password: await bcrypt.hash(doctor.password, 10),
     });
 

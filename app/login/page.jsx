@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useSearchParams } from "next/navigation";
 import Navbar from "../components/navbar";
 
 const roles = [
@@ -11,7 +10,6 @@ const roles = [
 ];
 
 export default function LoginPage() {
-  const searchParams = useSearchParams();
   const [role, setRole] = useState("patient");
   const [createAccount, setCreateAccount] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", password: "" });
@@ -26,6 +24,7 @@ export default function LoginPage() {
     e.preventDefault();
     setLoading(true);
     setStatus({ type: "", message: "" });
+    const nextPath = new URLSearchParams(window.location.search).get("next");
 
     const endpoint =
       role === "admin"
@@ -33,7 +32,7 @@ export default function LoginPage() {
         : role === "doctor"
         ? "/api/doctors/login"
         : "/api/users";
-    const method = createAccount ? "POST" : role === "admin" ? "POST" : "PUT";
+    const method = role === "patient" && !createAccount ? "PUT" : "POST";
     const body = createAccount
       ? form
       : { email: form.email, password: form.password };
@@ -49,20 +48,20 @@ export default function LoginPage() {
       if (res.ok) {
         if (role === "admin") {
           localStorage.setItem("adminToken", data.token);
-          window.location.href = searchParams.get("next") || "/admin/dashboard";
+          window.location.href = nextPath || "/admin/dashboard";
           return;
         }
 
         if (role === "doctor") {
           localStorage.setItem("doctorToken", data.token);
           localStorage.setItem("doctorEmail", data.doctor.email);
-          window.location.href = searchParams.get("next") || "/doctor/dashboard";
+          window.location.href = nextPath || "/doctor/dashboard";
           return;
         }
 
         if (!createAccount) {
           localStorage.setItem("userEmail", data.email);
-          window.location.href = searchParams.get("next") || "/appointments";
+          window.location.href = nextPath || "/appointments";
           return;
         }
         setStatus({ type: "success", message: "Account created successfully." });
@@ -159,7 +158,10 @@ export default function LoginPage() {
                 </button>
               </>
             ) : (
-              <span>Switch tabs above for patient, doctor, or admin access.</span>
+              <span>
+                Switch tabs above for patient, doctor, or admin access.
+                {role === "doctor" ? <> Need an account? <a href="/doctor/signup">Doctor signup</a></> : null}
+              </span>
             )}
           </p>
         </div>

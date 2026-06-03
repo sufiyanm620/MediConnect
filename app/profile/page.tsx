@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import Image from "next/image";
 import toast from "react-hot-toast";
 import Footer from "../components/Footer";
 import Navbar from "../components/navbar";
@@ -35,6 +36,7 @@ export default function PatientProfilePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState("");
+  const [savedImage, setSavedImage] = useState("");
   const [status, setStatus] = useState({ type: "", message: "" });
 
   useEffect(() => {
@@ -57,7 +59,7 @@ export default function PatientProfilePage() {
           medicalHistory: data.medicalHistory || "",
           image: data.image || "",
         });
-        setPreview(data.image || "");
+        setSavedImage(data.image || "");
       })
       .catch(() => setStatus({ type: "error", message: "Unable to load profile." }))
       .finally(() => setLoading(false));
@@ -117,6 +119,8 @@ export default function PatientProfilePage() {
     }
 
     setStatus({ type: "success", message: "Profile updated." });
+    setSavedImage(data.profile?.image || form.image);
+    setPreview("");
     toast.success("Profile updated.", { id: toastId });
     setSaving(false);
   };
@@ -138,13 +142,33 @@ export default function PatientProfilePage() {
           <h1>Profile settings</h1>
         </div>
         {loading ? <p>Loading profile...</p> : null}
-        <div className="profile-settings-grid">
+        <div className="profile-layout items-start">
           <div className="glass-card profile-upload-card">
-            {preview ? (
-              <img src={preview} alt={form.name || "Profile"} className="h-32 w-32 rounded-full object-cover" />
+            {savedImage ? (
+              <Image
+                src={savedImage}
+                alt={form.name || "Profile"}
+                width={128}
+                height={128}
+                className="h-32 w-32 rounded-full object-cover"
+                unoptimized={Boolean(savedImage.startsWith("http"))}
+              />
             ) : (
               <div className="profile-orb">{initials}</div>
             )}
+            {preview ? (
+              <div className="text-center text-sm text-[#9fb0c7]">
+                <span>Preview ready</span>
+                <Image
+                  src={preview}
+                  alt="Profile preview"
+                  width={72}
+                  height={72}
+                  className="mx-auto mt-2 h-[72px] w-[72px] rounded-full object-cover"
+                  unoptimized={Boolean(preview.startsWith("blob:") || preview.startsWith("http"))}
+                />
+              </div>
+            ) : null}
             <label className="outline-button compact-button cursor-pointer">
               Upload photo
               <input
@@ -156,7 +180,7 @@ export default function PatientProfilePage() {
             </label>
             <p className="text-center text-sm text-[#6b7280]">{form.email}</p>
           </div>
-          <form className="glass-card auth-form" onSubmit={handleSubmit}>
+          <form className="glass-card auth-form grid gap-4 p-6 md:grid-cols-2" onSubmit={handleSubmit}>
             <label className="auth-field">
               <span>Full name</span>
               <input value={form.name} onChange={(e) => updateField("name", e.target.value)} required />
@@ -195,11 +219,11 @@ export default function PatientProfilePage() {
               <span>Profile image URL</span>
               <input value={form.image} onChange={(e) => updateField("image", e.target.value)} />
             </label>
-            <label className="auth-field">
+            <label className="auth-field md:col-span-2">
               <span>Address</span>
               <textarea value={form.address} onChange={(e) => updateField("address", e.target.value)} />
             </label>
-            <label className="auth-field">
+            <label className="auth-field md:col-span-2">
               <span>Medical history</span>
               <textarea
                 value={form.medicalHistory}
@@ -207,7 +231,7 @@ export default function PatientProfilePage() {
               />
             </label>
             {status.message ? <p className={`form-status ${status.type}`}>{status.message}</p> : null}
-            <button className="primary-button auth-submit" type="submit" disabled={saving}>
+            <button className="primary-button auth-submit sticky bottom-4 md:col-span-2" type="submit" disabled={saving}>
               {saving ? "Saving..." : "Save profile"}
             </button>
           </form>

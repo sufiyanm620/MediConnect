@@ -10,7 +10,7 @@ export default function Appointments() {
   const [status, setStatus] = useState("");
 
   useEffect(() => {
-    fetch("/api/appointments")
+    fetch("/api/appointments?scope=doctor")
       .then((res) => res.json())
       .then((data) => {
         if (Array.isArray(data)) {

@@ -47,8 +47,8 @@ export default function PatientDashboard() {
     () => appointments.filter((item) => !["cancelled", "rejected", "completed"].includes(item.status)),
     [appointments]
   );
-  const history = useMemo(
-    () => appointments.filter((item) => ["cancelled", "rejected", "completed"].includes(item.status)),
+  const completed = useMemo(
+    () => appointments.filter((item) => item.status === "completed"),
     [appointments]
   );
   const recent = useMemo(() => appointments.slice(0, 5), [appointments]);
@@ -66,15 +66,15 @@ export default function PatientDashboard() {
         <div className="metric-grid">
           <article className="metric-card">
             <span className="metric-icon">A</span>
+            <div><strong>{appointments.length}</strong><span>Total appointments</span></div>
+          </article>
+          <article className="metric-card">
+            <span className="metric-icon">✓</span>
+            <div><strong>{completed.length}</strong><span>Completed</span></div>
+          </article>
+          <article className="metric-card">
+            <span className="metric-icon">U</span>
             <div><strong>{upcoming.length}</strong><span>Upcoming</span></div>
-          </article>
-          <article className="metric-card">
-            <span className="metric-icon">H</span>
-            <div><strong>{history.length}</strong><span>History</span></div>
-          </article>
-          <article className="metric-card">
-            <span className="metric-icon">P</span>
-            <div><strong>{profile?.name || "Patient"}</strong><span>{profile?.phone || "Profile"}</span></div>
           </article>
         </div>
         <section className="panel-card mt-6">

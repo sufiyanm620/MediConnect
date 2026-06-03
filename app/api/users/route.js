@@ -146,3 +146,11 @@ export async function PUT(req) {
     return jsonError("Login failed", 500);
   }
 }
+
+export async function DELETE() {
+  const response = NextResponse.json({ message: "Logged out" });
+
+  response.cookies.delete("patientToken");
+
+  return response;
+}

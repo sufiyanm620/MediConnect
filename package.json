@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "migrate:booking-slots": "node scripts/migrate-appointment-booking-slot-keys.mjs --apply"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

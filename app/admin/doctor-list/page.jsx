@@ -6,7 +6,7 @@ import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
 
 export default function DoctorList() {
   const [doctors, setDoctors] = useState([]);
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState({ type: "", message: "" });
 
   useEffect(() => {
     fetch("/api/doctors")
@@ -15,10 +15,10 @@ export default function DoctorList() {
         if (Array.isArray(data)) {
           setDoctors(data);
         } else {
-          setStatus(data.error || "Unable to load doctors.");
+          setStatus({ type: "error", message: data.error || "Unable to load doctors." });
         }
       })
-      .catch(() => setStatus("Unable to load doctors."));
+      .catch(() => setStatus({ type: "error", message: "Unable to load doctors." }));
   }, []);
 
   const toggleAvailability = async (doctor) => {
@@ -33,10 +33,11 @@ export default function DoctorList() {
 
     if (!res.ok) {
       const data = await res.json();
-      setStatus(data.error || "Unable to update doctor.");
+      setStatus({ type: "error", message: data.error || "Unable to update doctor." });
       return;
     }
 
+    setStatus({ type: "success", message: `${doctor.name} availability updated.` });
     setDoctors((items) =>
       items.map((item) =>
         item._id === doctor._id ? { ...item, availability: nextAvailability } : item
@@ -45,17 +46,27 @@ export default function DoctorList() {
   };
 
   const deleteDoctor = async (doctor) => {
+    const confirmed = window.confirm(
+      `Delete ${doctor.name}? This action cannot be undone.`
+    );
+
+    if (!confirmed) {
+      setStatus({ type: "", message: "Doctor deletion cancelled." });
+      return;
+    }
+
     const res = await fetch(`/api/doctors/${doctor._id}`, {
       method: "DELETE",
     });
 
     if (!res.ok) {
       const data = await res.json();
-      setStatus(data.error || "Unable to delete doctor.");
+      setStatus({ type: "error", message: data.error || "Unable to delete doctor." });
       return;
     }
 
     setDoctors((items) => items.filter((item) => item._id !== doctor._id));
+    setStatus({ type: "success", message: `${doctor.name} deleted successfully.` });
   };
 
   return (
@@ -64,7 +75,9 @@ export default function DoctorList() {
       <div className="dashboard-layout">
         <Sidebar role="admin" />
         <section className="dashboard-main">
-          {status ? <p className="form-status error">{status}</p> : null}
+          {status.message ? (
+            <p className={`form-status ${status.type}`}>{status.message}</p>
+          ) : null}
           <div className="doctor-admin-grid">
             {doctors.map((doctor) => (
               <article className="doctor-admin-card" key={doctor.slug}>

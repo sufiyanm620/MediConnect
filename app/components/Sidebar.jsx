@@ -20,13 +20,15 @@ const adminMenu = [
 ];
 
 export function DashboardTopbar({ role = "Doctor" }) {
-  const logout = () => {
+  const logout = async () => {
     if (role === "Admin") {
+      await fetch("/api/admin/login", { method: "DELETE" }).catch(() => null);
       localStorage.removeItem("adminToken");
       window.location.href = "/admin/login";
       return;
     }
 
+    await fetch("/api/doctors/login", { method: "DELETE" }).catch(() => null);
     localStorage.removeItem("doctorToken");
     localStorage.removeItem("doctorEmail");
     window.location.href = "/doctor/login";

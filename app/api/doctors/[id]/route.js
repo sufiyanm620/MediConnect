@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import Doctor from "@/models/Doctor";
+import Appointment from "@/models/Appointment";
 import { verifyAdminRequest } from "@/lib/admin-auth";
 import {
   cleanObject,
@@ -110,11 +111,34 @@ export async function DELETE(req, { params }) {
     }
 
     await connectDB();
-    const result = await Doctor.deleteOne({ _id: id });
+    const doctor = await Doctor.findById(id).select("_id email name").lean();
 
-    if (result.deletedCount === 0) {
+    if (!doctor) {
       return jsonError("Doctor not found", 404);
     }
+
+    const appointmentDoctorFilters = [{ doctorId: doctor._id.toString() }];
+
+    if (doctor.email) {
+      appointmentDoctorFilters.push({ doctorEmail: doctor.email });
+    }
+
+    if (doctor.name) {
+      appointmentDoctorFilters.push({ doctor: doctor.name });
+    }
+
+    const appointmentCount = await Appointment.countDocuments({
+      $or: appointmentDoctorFilters,
+    });
+
+    if (appointmentCount > 0) {
+      return jsonError(
+        "Doctor cannot be deleted because existing appointments are linked to this doctor.",
+        409
+      );
+    }
+
+    await Doctor.deleteOne({ _id: id });
 
     return NextResponse.json({ message: "Doctor deleted" });
   } catch {

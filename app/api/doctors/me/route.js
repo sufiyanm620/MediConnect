@@ -7,6 +7,7 @@ import { cleanObject, jsonError, readJson, serializeMongoDocument } from "@/lib/
 
 const editableFields = [
   "name",
+  "specialization",
   "degree",
   "experience",
   "location",

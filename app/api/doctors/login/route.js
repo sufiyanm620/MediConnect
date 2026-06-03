@@ -7,7 +7,6 @@ import {
   isValidEmail,
   jsonError,
   normalizeEmail,
-  normalizeText,
   readJson,
   serializeMongoDocument,
 } from "@/lib/api";
@@ -29,7 +28,7 @@ export async function POST(req) {
     }
 
     const email = normalizeEmail(body.email);
-    const password = normalizeText(body.password);
+    const password = typeof body.password === "string" ? body.password : "";
 
     if (!email || !password) {
       return jsonError("Email and password are required");
@@ -55,6 +54,7 @@ export async function POST(req) {
     const token = createRoleToken({
       role: "doctor",
       id: doctor._id.toString(),
+      doctorId: doctor._id.toString(),
       email: doctor.email,
       name: doctor.name,
     });
@@ -67,7 +67,8 @@ export async function POST(req) {
     setAuthCookie(response, "doctorToken", token);
 
     return response;
-  } catch {
+  } catch (error) {
+    console.error("Doctor login failed:", error?.message || error);
     return jsonError("Doctor login failed", 500);
   }
 }

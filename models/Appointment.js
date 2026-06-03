@@ -2,19 +2,24 @@ import mongoose from "mongoose";
 
 const AppointmentSchema = new mongoose.Schema(
   {
-    patientId: String,
-    userId: String,
+    patientId: { type: String, required: true },
+    userId: { type: String, required: true },
     doctor: { type: String, required: true },
-    doctorId: String,
+    doctorId: { type: String, required: true },
     doctorEmail: String,
+    doctorSpecialization: String,
+    doctorImage: String,
     name: { type: String, required: true },
     email: { type: String, required: true },
     date: { type: String, required: true },
     time: { type: String, required: true },
     appointmentDate: String,
     appointmentTime: String,
+    bookingSlotKey: String,
     fees: String,
     notes: String,
+    rating: Number,
+    review: String,
     symptoms: String,
     status: {
       type: String,
@@ -28,6 +33,14 @@ const AppointmentSchema = new mongoose.Schema(
 
 AppointmentSchema.index({ patientId: 1, createdAt: -1 });
 AppointmentSchema.index({ doctorId: 1, createdAt: -1 });
+AppointmentSchema.index({ doctorId: 1, appointmentDate: 1, appointmentTime: 1, status: 1 });
+AppointmentSchema.index(
+  { bookingSlotKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { bookingSlotKey: { $exists: true } },
+  }
+);
 AppointmentSchema.index({ email: 1, createdAt: -1 });
 AppointmentSchema.index({ status: 1, createdAt: -1 });
 

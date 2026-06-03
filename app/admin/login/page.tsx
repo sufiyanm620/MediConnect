@@ -7,7 +7,6 @@ export default function AdminLoginPage() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState({ type: "", message: "" });
-  const [adminMode, setAdminMode] = useState(false);
 
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -40,7 +39,7 @@ export default function AdminLoginPage() {
         <div className="auth-form-card">
           <div className="auth-form-header text-center">
             <h1>
-              <span className="text-[#0f8b8d]">{adminMode ? "Admin" : "Doctor"}</span> Login
+              <span className="text-[#0f8b8d]">Admin</span> Login
             </h1>
           </div>
 
@@ -61,12 +60,6 @@ export default function AdminLoginPage() {
             </button>
           </form>
 
-          <p className="auth-footer">
-            {adminMode ? "Doctor Login? " : "Admin Login? "}
-            <button type="button" className="underline" onClick={() => setAdminMode((value) => !value)}>
-              Click here
-            </button>
-          </p>
         </div>
       </section>
     </main>

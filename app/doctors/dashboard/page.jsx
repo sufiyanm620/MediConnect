@@ -11,7 +11,7 @@ export default function Dashboard() {
   const [status, setStatus] = useState("");
 
   useEffect(() => {
-    fetch("/api/appointments")
+    fetch("/api/appointments?scope=doctor")
       .then((res) => res.json())
       .then((data) => {
         if (Array.isArray(data)) {
@@ -26,6 +26,10 @@ export default function Dashboard() {
 
   const metrics = useMemo(() => {
     const today = new Date().toISOString().slice(0, 10);
+    const currency = appointments.find((item) => item.fees)?.fees?.replace(/[\d\s.,]/g, "") || "$";
+    const earningsTotal = appointments
+      .filter((item) => item.status === "completed")
+      .reduce((total, item) => total + (Number(String(item.fees || "").replace(/[^\d.]/g, "")) || 0), 0);
     const todayAppointments = appointments.filter(
       (item) => item.appointmentDate === today || item.date === today
     );
@@ -37,6 +41,7 @@ export default function Dashboard() {
       today: todayAppointments.length,
       pending: pending.length,
       patients: patients.size,
+      earnings: `${currency}${earningsTotal}`,
     };
   }, [appointments]);
 
@@ -85,6 +90,10 @@ export default function Dashboard() {
             <article className="metric-card">
               <span className="metric-icon">P</span>
               <div><strong>{metrics.patients}</strong><span>Patients</span></div>
+            </article>
+            <article className="metric-card">
+              <span className="metric-icon">$</span>
+              <div><strong>{metrics.earnings}</strong><span>Earnings</span></div>
             </article>
           </div>
 

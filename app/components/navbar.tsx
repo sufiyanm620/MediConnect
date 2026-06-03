@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -15,6 +15,33 @@ const links = [
   { href: "/contact", label: "Contact" },
 ];
 
+type SessionRole = "patient" | "doctor" | "admin" | null;
+
+const roleMenu = {
+  patient: [
+    { href: "/profile", label: "Profile" },
+    { href: "/appointments", label: "My Appointments" },
+  ],
+  doctor: [
+    { href: "/doctor/dashboard", label: "Dashboard" },
+    { href: "/doctor/appointments", label: "Appointments" },
+    { href: "/doctor/profile", label: "Profile" },
+  ],
+  admin: [
+    { href: "/admin/dashboard", label: "Dashboard" },
+    { href: "/admin/doctors", label: "Manage Doctors" },
+    { href: "/admin/appointments", label: "Appointments" },
+  ],
+};
+
+function getStoredRole(): SessionRole {
+  if (localStorage.getItem("adminToken")) return "admin";
+  if (localStorage.getItem("doctorToken")) return "doctor";
+  if (localStorage.getItem("userEmail")) return "patient";
+
+  return null;
+}
+
 export function Logo() {
   return (
     <Link href="/" className="brand" aria-label="MediNova AI home">
@@ -26,9 +53,37 @@ export function Logo() {
 
 export default function Navbar({ account = false }: NavbarProps) {
   const pathname = usePathname();
+  const storedRole = useSyncExternalStore(
+    (onStoreChange) => {
+      window.addEventListener("storage", onStoreChange);
+      return () => window.removeEventListener("storage", onStoreChange);
+    },
+    getStoredRole,
+    () => null
+  );
+  const currentRole: SessionRole =
+    storedRole ||
+    (pathname.startsWith("/admin")
+      ? "admin"
+      : pathname.startsWith("/doctor") || pathname.startsWith("/doctors/dashboard") || pathname.startsWith("/doctors/appointments") || pathname.startsWith("/doctors/profile")
+      ? "doctor"
+      : account
+      ? "patient"
+      : null);
+  const hasSession = Boolean(currentRole);
+  const menuItems = currentRole ? roleMenu[currentRole] : [];
 
-  const logout = () => {
+  const logout = async () => {
+    await Promise.all([
+      fetch("/api/users", { method: "DELETE" }).catch(() => null),
+      fetch("/api/doctors/login", { method: "DELETE" }).catch(() => null),
+      fetch("/api/admin/login", { method: "DELETE" }).catch(() => null),
+    ]);
+
     localStorage.removeItem("userEmail");
+    localStorage.removeItem("doctorToken");
+    localStorage.removeItem("adminToken");
+    localStorage.removeItem("doctorEmail");
     window.location.href = "/login";
   };
 
@@ -49,20 +104,37 @@ export default function Navbar({ account = false }: NavbarProps) {
           ))}
         </nav>
 
-        {account ? (
-          <div className="profile-menu">
-            <button className="profile-trigger" type="button" aria-label="Open profile menu">
-              <span className="profile-avatar">
-                <Image src="/image10.png" alt="" width={38} height={38} />
+        {hasSession ? (
+          <div className="nav-actions">
+            <div className="profile-menu notification-menu">
+              <button className="notification-trigger" type="button" aria-label="Open notifications">
+                <span className="notification-bell" aria-hidden="true">🔔</span>
+                <span className="notification-dot">0</span>
+              </button>
+              <div className="profile-menu-panel notification-dropdown">
+                <div className="notification-panel-item">
+                  <strong>Notifications</strong>
+                  <span>No notifications</span>
+                </div>
+              </div>
+            </div>
+            <div className="profile-menu">
+              <button className="profile-trigger" type="button" aria-label="Open profile menu">
+              <span className="notification-bell" aria-hidden="true">
+                ME
               </span>
               <span>⌄</span>
-            </button>
-            <div className="profile-menu-panel">
-              <Link href="/profile">My Profile</Link>
-              <Link href="/appointments">My Appointments</Link>
-              <button type="button" onClick={logout}>
-                Logout
               </button>
+              <div className="profile-menu-panel">
+                {menuItems.map((item) => (
+                  <Link key={item.href} href={item.href}>
+                    {item.label}
+                  </Link>
+                ))}
+                <button type="button" onClick={logout}>
+                  Logout
+                </button>
+              </div>
             </div>
           </div>
         ) : (

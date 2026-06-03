@@ -6,6 +6,7 @@ const DoctorSchema = new mongoose.Schema(
     slug: { type: String, unique: true, sparse: true },
     email: { type: String, unique: true, sparse: true, lowercase: true, trim: true },
     password: String,
+    role: { type: String, default: "doctor" },
     specialization: { type: String, required: true },
     degree: { type: String, default: "MBBS" },
     experience: { type: Number, default: 1 },
@@ -21,11 +22,9 @@ const DoctorSchema = new mongoose.Schema(
     address: [String],
     source: String,
   },
-  { timestamps: true }
+  { collection: "doctors", timestamps: true }
 );
 
-DoctorSchema.index({ email: 1 });
-DoctorSchema.index({ slug: 1 });
 DoctorSchema.index({ availability: 1 });
 
 export default mongoose.models.Doctor || mongoose.model("Doctor", DoctorSchema);

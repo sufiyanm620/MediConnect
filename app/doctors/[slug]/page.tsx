@@ -3,32 +3,51 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import DoctorCard from "../../components/doctor-card";
 import Footer from "../../components/Footer";
 import Navbar from "../../components/navbar";
-import { doctors } from "../../../lib/doctors";
+import type { Doctor } from "../../../lib/doctors";
 
-const days = [
-  ["WED", "4"],
-  ["THU", "5"],
-  ["FRI", "6"],
-  ["SAT", "7"],
-  ["SUN", "8"],
-  ["MON", "9"],
-  ["TUE", "10"],
-];
-
-const times = ["10:00 am", "10:30 am", "11:00 am", "11:30 am", "12:00 pm", "12:30 pm", "01:00 pm"];
+type Review = {
+  _id: string;
+  name: string;
+  rating: number;
+  review?: string;
+};
 
 export default function DoctorProfile() {
   const params = useParams<{ slug: string }>();
-  const doctor = useMemo(
-    () => doctors.find((entry) => entry.slug === params.slug),
-    [params.slug]
-  );
-  const [selectedDay, setSelectedDay] = useState(0);
-  const [selectedTime, setSelectedTime] = useState(3);
+  const [doctor, setDoctor] = useState<Doctor | null>(null);
+  const [allDoctors, setAllDoctors] = useState<Doctor[]>([]);
+  const [reviews, setReviews] = useState<Review[]>([]);
+
+  useEffect(() => {
+    fetch(`/api/doctors/${params.slug}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (!data.error) {
+          setDoctor(data);
+        }
+      })
+      .catch(() => setDoctor(null));
+  }, [params.slug]);
+
+  useEffect(() => {
+    fetch("/api/doctors")
+      .then((res) => res.json())
+      .then((data) => setAllDoctors(Array.isArray(data) ? data : []))
+      .catch(() => setAllDoctors([]));
+  }, []);
+
+  useEffect(() => {
+    if (!doctor?.name) return;
+
+    fetch(`/api/appointments?reviewsDoctor=${encodeURIComponent(doctor.name)}`)
+      .then((res) => res.json())
+      .then((data) => setReviews(Array.isArray(data) ? data : []))
+      .catch(() => setReviews([]));
+  }, [doctor?.name]);
 
   if (!doctor) {
     return (
@@ -44,9 +63,20 @@ export default function DoctorProfile() {
     );
   }
 
-  const related = doctors
+  const related = allDoctors
     .filter((entry) => entry.specialization === doctor.specialization && entry.slug !== doctor.slug)
     .slice(0, 5);
+  const averageRating =
+    reviews.length > 0
+      ? (reviews.reduce((total, item) => total + Number(item.rating || 0), 0) / reviews.length).toFixed(1)
+      : doctor.rating;
+  const initials = doctor.name
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase();
 
   return (
     <main>
@@ -55,7 +85,18 @@ export default function DoctorProfile() {
       <section className="page-shell profile-page">
         <div className="profile-layout">
           <div className="profile-photo-panel">
-            <Image src={doctor.image} alt={doctor.name} width={420} height={520} priority />
+            {doctor.image ? (
+              <Image
+                src={doctor.image}
+                alt={doctor.name}
+                width={420}
+                height={520}
+                priority
+                unoptimized={Boolean(doctor.image.startsWith("http"))}
+              />
+            ) : (
+              <div className="doctor-initials-avatar">{initials}</div>
+            )}
           </div>
 
           <div className="profile-info-panel">
@@ -65,44 +106,38 @@ export default function DoctorProfile() {
             <p className="mb-5 text-xl text-[#555b66]">
               {doctor.degree} - {doctor.specialization} <span className="pill">{doctor.experience} Years</span>
             </p>
+            <p className="mb-4"><span className="pill">★ {averageRating} average rating</span></p>
             <strong>About ⓘ</strong>
             <p className="profile-copy">{doctor.focus}</p>
             <p className="fee-line">Appointment fee: {doctor.fees}</p>
           </div>
         </div>
 
-        <div className="booking-slots">
-          <h2>Booking slots</h2>
-          <div className="day-row">
-            {days.map(([day, date], index) => (
-              <button
-                className={`day-pill ${selectedDay === index ? "active" : ""}`}
-                key={day}
-                type="button"
-                onClick={() => setSelectedDay(index)}
-              >
-                <span>{day}</span>
-                <span>{date}</span>
-              </button>
-            ))}
-          </div>
-
-          <div className="time-row">
-            {times.map((time, index) => (
-              <button
-                className={`time-pill ${selectedTime === index ? "active" : ""}`}
-                key={time}
-                type="button"
-                onClick={() => setSelectedTime(index)}
-              >
-                {time}
-              </button>
-            ))}
-          </div>
-
+        <div className="booking-slots doctor-detail-actions">
           <Link href={`/doctors/${doctor.slug}/book`} className="primary-button">
             Book an appointment
           </Link>
+          <Link href="/appointments" className="outline-button compact-button rounded-md">
+            Write Review
+          </Link>
+        </div>
+
+        <div className="booking-slots">
+          <h2>Patient reviews</h2>
+          <div className="booking-list">
+            {reviews.length === 0 ? (
+              <p className="form-status">No reviews yet. Reviews can be added from completed appointments.</p>
+            ) : null}
+            {reviews.map((review) => (
+              <article className="booking-row" key={review._id}>
+                <div>
+                  <strong>{review.name}</strong>
+                  <span>Rating: ★ {review.rating}</span>
+                  <p className="profile-copy">{review.review || "No written review"}</p>
+                </div>
+              </article>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -113,9 +148,10 @@ export default function DoctorProfile() {
             <p>More MediNova AI doctors with similar care expertise.</p>
           </div>
           <div className="doctor-grid">
-            {(related.length ? related : doctors.slice(0, 5)).map((entry) => (
+            {related.map((entry) => (
               <DoctorCard key={entry.slug} doctor={entry} />
             ))}
+            {related.length === 0 ? <p className="form-status">No related doctors yet.</p> : null}
           </div>
         </div>
       </section>

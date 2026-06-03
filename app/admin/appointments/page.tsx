@@ -3,7 +3,6 @@
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
-import { doctors } from "../../../lib/doctors";
 
 type Appointment = {
   _id: string;
@@ -12,6 +11,7 @@ type Appointment = {
   email: string;
   date: string;
   time: string;
+  doctorImage?: string;
   status: string;
 };
 
@@ -82,10 +82,7 @@ export default function AdminAppointments() {
                     <td colSpan={5}>No appointments found.</td>
                   </tr>
                 ) : null}
-                {appointments.map((appointment, index) => {
-                  const doctor =
-                    doctors.find((entry) => entry.name === appointment.doctor) || doctors[0];
-                  return (
+                {appointments.map((appointment, index) => (
                     <tr key={appointment._id}>
                       <td>{index + 1}</td>
                       <td>
@@ -100,7 +97,7 @@ export default function AdminAppointments() {
                       <td>
                         <span className="person-cell">
                           <span className="mini-avatar">
-                            <Image src={doctor.image} alt="" width={40} height={40} />
+                            <Image src={appointment.doctorImage || "/doctor.png"} alt="" width={40} height={40} />
                           </span>
                           {appointment.doctor}
                         </span>
@@ -132,8 +129,7 @@ export default function AdminAppointments() {
                         )}
                       </td>
                     </tr>
-                  );
-                })}
+                ))}
               </tbody>
             </table>
           </div>

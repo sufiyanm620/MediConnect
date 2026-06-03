@@ -2,10 +2,11 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import DoctorCard from "./components/doctor-card";
 import Footer from "./components/Footer";
 import Navbar from "./components/navbar";
-import { doctors, specialties } from "../lib/doctors";
+import { specialties, type Doctor } from "../lib/doctors";
 
 const specialtyInitials = ["+", "M", "D", "P", "N", "G"];
 
@@ -32,6 +33,15 @@ const testimonials = [
 ];
 
 export default function HomePage() {
+  const [topDoctors, setTopDoctors] = useState<Doctor[]>([]);
+
+  useEffect(() => {
+    fetch("/api/doctors")
+      .then((res) => res.json())
+      .then((data) => setTopDoctors(Array.isArray(data) ? data.slice(0, 10) : []))
+      .catch(() => setTopDoctors([]));
+  }, []);
+
   return (
     <main>
       <Navbar account />
@@ -113,9 +123,10 @@ export default function HomePage() {
           </div>
 
           <div className="doctor-grid">
-            {doctors.slice(0, 10).map((doctor) => (
+            {topDoctors.map((doctor) => (
               <DoctorCard key={doctor.slug} doctor={doctor} />
             ))}
+            {topDoctors.length === 0 ? <p className="form-status">No doctors available yet.</p> : null}
           </div>
 
           <div className="more-button-row">

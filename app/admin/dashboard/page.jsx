@@ -3,7 +3,6 @@
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
-import { doctors } from "../../../lib/doctors";
 
 export default function AdminDashboard() {
   const [stats, setStats] = useState({
@@ -59,25 +58,22 @@ export default function AdminDashboard() {
               {stats.latestBookings.length === 0 ? (
                 <p>No bookings yet.</p>
               ) : null}
-              {stats.latestBookings.map((booking) => {
-                const doctor = doctors.find((entry) => entry.name === booking.doctor) || doctors[0];
-                return (
-                  <article className="booking-row" key={booking._id}>
-                    <span className="mini-avatar">
-                      <Image src={doctor.image} alt="" width={40} height={40} />
-                    </span>
-                    <div>
-                      <strong>{booking.doctor}</strong>
-                      <span>{booking.name} - {booking.date}, {booking.time}</span>
-                    </div>
-                    {booking.status === "pending" ? (
-                      <span className="status-pill pending">pending</span>
-                    ) : (
-                      <span className={`status-pill ${booking.status}`}>{booking.status}</span>
-                    )}
-                  </article>
-                );
-              })}
+              {stats.latestBookings.map((booking) => (
+                <article className="booking-row" key={booking._id}>
+                  <span className="mini-avatar">
+                    <Image src={booking.doctorImage || "/doctor.png"} alt="" width={40} height={40} />
+                  </span>
+                  <div>
+                    <strong>{booking.doctor}</strong>
+                    <span>{booking.name} - {booking.date}, {booking.time}</span>
+                  </div>
+                  {booking.status === "pending" ? (
+                    <span className="status-pill pending">pending</span>
+                  ) : (
+                    <span className={`status-pill ${booking.status}`}>{booking.status}</span>
+                  )}
+                </article>
+              ))}
             </div>
           </section>
         </section>

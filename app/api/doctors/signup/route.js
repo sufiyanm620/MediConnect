@@ -20,6 +20,19 @@ function makeSlug(name) {
     .replace(/^-+|-+$/g, "");
 }
 
+async function makeUniqueSlug(name) {
+  const baseSlug = makeSlug(name) || `doctor-${Date.now()}`;
+  let slug = baseSlug;
+  let suffix = 1;
+
+  while (await Doctor.exists({ slug })) {
+    suffix += 1;
+    slug = `${baseSlug}-${suffix}`;
+  }
+
+  return slug;
+}
+
 function withoutPassword(doctor) {
   const safeDoctor = doctor.toObject ? doctor.toObject() : { ...doctor };
   delete safeDoctor.password;
@@ -36,7 +49,7 @@ export async function POST(req) {
 
     const name = normalizeText(body.name);
     const email = normalizeEmail(body.email);
-    const password = normalizeText(body.password);
+    const password = typeof body.password === "string" ? body.password : "";
     const specialization = normalizeText(body.specialization);
     const fees = normalizeText(body.fees) || "$50";
 
@@ -56,9 +69,10 @@ export async function POST(req) {
 
     const doctor = await Doctor.create({
       name,
-      slug: makeSlug(name),
+      slug: await makeUniqueSlug(name),
       email,
       password: await bcrypt.hash(password, 10),
+      role: "doctor",
       specialization,
       degree: normalizeText(body.degree) || "MBBS",
       experience: normalizeNumber(body.experience, 1),
@@ -75,6 +89,7 @@ export async function POST(req) {
     const token = createRoleToken({
       role: "doctor",
       id: doctor._id.toString(),
+      doctorId: doctor._id.toString(),
       email: doctor.email,
       name: doctor.name,
     });
@@ -91,6 +106,8 @@ export async function POST(req) {
 
     return response;
   } catch (error) {
+    console.error("Doctor signup failed:", error?.message || error);
+
     if (error?.code === 11000) {
       return jsonError("Doctor already exists", 409);
     }
