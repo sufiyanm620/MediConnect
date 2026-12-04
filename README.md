@@ -1,36 +1,57 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MediConnect
 
-## Getting Started
+MediConnect is a Next.js appointment platform with patient, doctor, and admin
+workspaces. It uses React, MongoDB, Mongoose, Tailwind CSS, and role-based JWT
+sessions.
 
-First, run the development server:
+## Local setup
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Use the Node.js version in `.nvmrc` and its bundled npm. With nvm installed:
+
+```sh
+nvm install
+nvm use
+npm ci
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Configure local development using the variable names in `.env.example` and keep
+local values in the ignored `.env.local`. Use a development-only MongoDB database
+and local-only authentication credentials. The build requires a MongoDB URI at
+configuration time, even when it does not open a database connection.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```sh
+npm run dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Open http://localhost:3000.
 
-## Learn More
+## Checks
 
-To learn more about Next.js, take a look at the following resources:
+```sh
+npm audit
+npm audit --omit=dev
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+`npm ci` installs the exact versions in `package-lock.json`. The type check
+generates Next.js route types before running TypeScript. The unit tests cover
+appointment slot formatting and the installed Sharp image processor.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+After building, run the HTTP smoke test with a local MongoDB 8.x `mongod`
+executable on your PATH (verified with 8.2.4):
 
-## Deploy on Vercel
+```sh
+npm run test:smoke
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+The smoke test starts its own loopback MongoDB and production-mode Next.js
+processes on temporary ports. It uses synthetic accounts and only removes the
+temporary database directory it created. It checks public discovery, protected
+pages, login for each role, and appointment booking, approval, completion,
+review, and admin statistics.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The legacy `migrate:booking-slots` command applies database writes. It is separate
+from installation, builds, and tests.
