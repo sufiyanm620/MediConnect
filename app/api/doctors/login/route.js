@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { accountFields, pickFields } from "@/lib/response-fields";
 import { limitAuth } from "@/lib/auth-rate-limit";
 import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
@@ -9,16 +10,9 @@ import {
   jsonError,
   normalizeEmail,
   readJson,
-  serializeMongoDocument,
+
 } from "@/lib/api";
 
-function withoutPassword(document) {
-  if (!document) return null;
-
-  const safeDocument = document.toObject ? document.toObject() : { ...document };
-  delete safeDocument.password;
-  return safeDocument;
-}
 
 export async function POST(req) {
   try {
@@ -44,7 +38,7 @@ export async function POST(req) {
     }
 
     await connectDB();
-    const doctor = await Doctor.findOne({ email });
+    const doctor = await Doctor.findOne({ email }).select("+password");
 
     if (!doctor || !doctor.password) {
       return jsonError("Invalid email or password", 401);
@@ -66,7 +60,7 @@ export async function POST(req) {
     const response = NextResponse.json({
       message: "Login successful",
 
-      doctor: serializeMongoDocument(withoutPassword(doctor)),
+      doctor: pickFields(doctor, accountFields),
     });
 
     setAuthCookie(response, "doctorToken", token);
@@ -74,7 +68,7 @@ export async function POST(req) {
     return response;
   } catch {
     console.warn("[auth] doctor_login_failed");
-    return jsonError("Doctor login failed", 500);
+    return jsonError("Unable to sign in", 500);
   }
 }
 

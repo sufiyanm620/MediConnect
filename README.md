@@ -79,3 +79,16 @@ from installation, builds, and tests.
 - Sign-in and signup limit attempts per normalized email and per role in fixed
   windows that expire automatically. The limits are shared by route aliases
   within a Node process. Horizontally scaled deployments need shared counters.
+
+## Legacy appointment ownership
+
+Patient access requires the matching immutable `patientId` or an unambiguous
+legacy `userId`. Doctor access requires the matching `doctorId`. Email matches
+and conflicting patient IDs do not grant access. Admin list access is retained.
+
+To inspect an isolated snapshot, point `OWNERSHIP_AUDIT_URI` at an explicit port on
+127.0.0.1 and a database named `mediconnect_audit` (optionally with a lowercase
+suffix). Run `node scripts/report-appointment-ownership.mjs` for counts. Add
+`--include-ids` only when appointment IDs are needed for follow-up. The script
+reads IDs and reports missing, invalid, or conflicting references. It performs
+no writes and never loads the application's database configuration.

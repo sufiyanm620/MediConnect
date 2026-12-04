@@ -1,4 +1,5 @@
 import { connectDB } from "@/lib/mongodb";
+import { accountFields, pickFields } from "@/lib/response-fields";
 import { limitAuth } from "@/lib/auth-rate-limit";
 import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
@@ -31,7 +32,7 @@ export async function POST(req) {
 
     await connectDB();
 
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email }).select("+password");
 
     if (!user) {
       return jsonError("Invalid email or password", 401);
@@ -47,17 +48,14 @@ export async function POST(req) {
     const response = NextResponse.json({
       message: "Login successful",
 
-      user: {
-        _id: user._id.toString(),
-        name: user.name,
-        email: user.email,
-      },
+      user: pickFields(user, accountFields),
     });
 
     setAuthCookie(response, "patientToken", token);
 
     return response;
   } catch {
-    return NextResponse.json({ error: "Login failed" }, { status: 500 });
+    console.warn("[auth] patient_login_failed");
+    return jsonError("Unable to sign in", 500);
   }
 }

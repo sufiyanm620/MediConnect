@@ -10,7 +10,6 @@ import Navbar from "../../components/navbar";
 import type { Doctor } from "../../../lib/doctors";
 
 type Review = {
-  _id: string;
   name: string;
   rating: number;
   review?: string;
@@ -128,8 +127,8 @@ export default function DoctorProfile() {
             {reviews.length === 0 ? (
               <p className="form-status">No reviews yet. Reviews can be added from completed appointments.</p>
             ) : null}
-            {reviews.map((review) => (
-              <article className="booking-row" key={review._id}>
+            {reviews.map((review, index) => (
+              <article className="booking-row" key={index}>
                 <div>
                   <strong>{review.name}</strong>
                   <span>Rating: ★ {review.rating}</span>

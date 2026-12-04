@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { get } from "node:http";
@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { MongoClient } from "mongodb";
 import jwt from "jsonwebtoken";
 import { after, before, test } from "node:test";
@@ -22,6 +23,7 @@ let sandbox;
 let mongo;
 let app;
 let baseUrl;
+let databaseUri;
 
 async function freePort() {
   const server = createServer();
@@ -73,7 +75,8 @@ before(async () => {
   const dbPath = join(sandbox, "mongo");
   await mkdir(dbPath);
   const dbPort = await freePort();
-  const uri = `mongodb://${host}:${dbPort}/mediconnect_smoke?directConnection=true`;
+  databaseUri = `mongodb://${host}:${dbPort}/mediconnect_smoke`;
+  const uri = `${databaseUri}?directConnection=true`;
   const childEnv = { PATH: process.env.PATH, TMPDIR: sandbox };
 
   mongo = start("mongod", [
@@ -319,4 +322,96 @@ test("patient login routes share a rate limit without blocking a different patie
   await read(response, 429);
   assert.ok(Number(response.headers.get("retry-after")) > 0);
   await signIn("/api/users", patient, "patientToken", "PUT");
+});
+
+test("appointment ownership and response fields are isolated across accounts", async () => {
+  const patientCookie = await signIn("/api/users", patient, "patientToken", "PUT");
+  const doctorCookie = await signIn("/api/doctors/login", doctor, "doctorToken");
+  const adminCookie = await signIn("/api/admin/login", admin, "adminToken");
+  const allCookies = [patientCookie, doctorCookie, adminCookie].join("; ");
+  const otherPatient = { ...patient, name: "Second Patient", email: "second-patient@example.test" };
+  const otherDoctor = { ...doctor, name: "Second Doctor", email: "second-doctor@example.test" };
+  await read(await request("/api/users", { method: "POST", body: otherPatient }), 201);
+  const otherPatientCookie = await signIn("/api/users", otherPatient, "patientToken", "PUT");
+  const { doctor: otherDoctorProfile } = await read(await request("/api/doctors", {
+    method: "POST", cookie: adminCookie,
+    body: { ...otherDoctor, specialization: "Dermatologist", fees: "$50", address: ["Private address"] },
+  }), 201);
+  const otherDoctorCookie = await signIn("/api/doctors/login", otherDoctor, "doctorToken");
+  const { id: otherId } = await read(await request("/api/appointments?scope=patient", {
+    method: "POST", cookie: otherPatientCookie,
+    body: {
+      doctor: otherDoctor.name, doctorId: otherDoctorProfile._id,
+      date: new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 10),
+      time: "09:00 AM", symptoms: "Private synthetic appointment details",
+    },
+  }), 201);
+
+  const profile = await read(await request("/api/profile", {
+    method: "PATCH", cookie: patientCookie, body: { medicalHistory: "Private synthetic history" },
+  }), 200);
+  assert.equal(profile.profile.medicalHistory, "Private synthetic history");
+  const secondProfile = await read(await request("/api/profile", { cookie: otherPatientCookie }), 200);
+  const localClient = new MongoClient(databaseUri, { directConnection: true });
+  let legacyId;
+  let ambiguousId;
+  try {
+    const collection = localClient.db().collection("appointments");
+    const fixture = {
+      doctorId: otherDoctorProfile._id, doctor: otherDoctor.name, email: patient.email,
+      name: "Legacy patient snapshot", date: "2027-01-01", time: "11:00 AM", status: "pending",
+    };
+    const { insertedIds } = await collection.insertMany([
+      { ...fixture, userId: profile.profile._id },
+      { ...fixture, patientId: profile.profile._id, userId: secondProfile._id },
+      { ...fixture },
+    ]);
+    legacyId = String(insertedIds[0]);
+    ambiguousId = String(insertedIds[1]);
+  } finally {
+    await localClient.close();
+  }
+
+  const mixedPatientResponse = await request("/api/appointments?scope=patient", { cookie: allCookies });
+  assert.match(mixedPatientResponse.headers.get("cache-control") || "", /no-store/i);
+  const patientRows = await read(mixedPatientResponse, 200);
+  assert.equal(patientRows.some((row) => row._id === otherId), false);
+  assert.equal(patientRows.some((row) => row._id === ambiguousId), false);
+  assert.equal(patientRows.some((row) => row._id === legacyId), true);
+  const doctorRows = await read(await request("/api/appointments?scope=doctor", { cookie: allCookies }), 200);
+  assert.equal(doctorRows.some((row) => row._id === otherId), false);
+  for (const [scope, cookie, id] of [
+    ["patient", patientCookie, otherId],
+    ["patient", patientCookie, ambiguousId],
+    ["patient", otherPatientCookie, ambiguousId],
+    ["doctor", doctorCookie, otherId],
+  ]) {
+    await read(await request(`/api/appointments?scope=${scope}`, {
+      method: "PATCH", cookie, body: { id, status: "cancelled" },
+    }), 404);
+  }
+  const allowed = await read(await request("/api/appointments?scope=doctor", {
+    cookie: otherDoctorCookie,
+  }), 200);
+  assert.equal(allowed.some((row) => row._id === otherId), true);
+  assert.ok(allowed.every((row) => !("symptoms" in row) && !("bookingSlotKey" in row)));
+
+  const adminRows = await read(await request("/api/appointments?scope=admin", { cookie: allCookies }), 200);
+  assert.equal(adminRows.some((row) => row._id === otherId), true);
+  assert.ok(adminRows.every((row) => !("symptoms" in row) && !("email" in row)));
+  const users = await read(await request("/api/users", { cookie: allCookies }), 200);
+  assert.ok(users.every((row) => !("medicalHistory" in row) && !("password" in row)));
+  const doctorPublic = await read(await request(`/api/doctors/${otherDoctorProfile.slug}`), 200);
+  for (const field of ["email", "address", "password"]) assert.equal(field in doctorPublic, false);
+  const reviews = await read(await request(`/api/appointments?reviewsDoctor=${encodeURIComponent(doctor.name)}`), 200);
+  assert.deepEqual(reviews, [{ name: "Patient", rating: 5, review: "Synthetic review" }]);
+  await read(await request("/api/admin/seed"), 401);
+
+  const { stdout } = await promisify(execFile)(process.execPath, ["scripts/report-appointment-ownership.mjs"], {
+    cwd: project, env: { OWNERSHIP_AUDIT_URI: databaseUri }, timeout: 10000,
+  });
+  const report = JSON.parse(stdout);
+  assert.equal(report.total, 5);
+  assert.equal(report.flagged, 2);
+  assert.deepEqual(report.counts, { conflictingPatientIds: 1, missingOrInvalidPatientId: 1 });
 });

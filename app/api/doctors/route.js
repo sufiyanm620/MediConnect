@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { pickFields, publicDoctorFields } from "@/lib/response-fields";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
@@ -11,17 +12,10 @@ import {
   normalizeNumber,
   normalizeText,
   readJson,
-  serializeMongoDocument,
-  serializeMongoDocuments,
+
+
 } from "@/lib/api";
 
-function withoutPassword(document) {
-  if (!document) return null;
-
-  const safeDocument = document.toObject ? document.toObject() : { ...document };
-  delete safeDocument.password;
-  return safeDocument;
-}
 
 function makeSlug(name) {
   return normalizeText(name)
@@ -61,10 +55,11 @@ export async function GET() {
     await connectDB();
 
     const doctors = await Doctor.find({ availability: { $ne: "Blocked" } })
+      .select(publicDoctorFields.join(" "))
       .sort({ createdAt: -1, name: 1 })
       .lean();
 
-    return NextResponse.json(serializeMongoDocuments(doctors.map(withoutPassword)));
+    return NextResponse.json(doctors.map((doctor) => pickFields(doctor, publicDoctorFields)));
   } catch {
     return jsonError("Unable to fetch doctors", 500);
   }
@@ -114,7 +109,7 @@ export async function POST(req) {
     return NextResponse.json(
       {
         message: "Doctor added successfully",
-        doctor: serializeMongoDocument(withoutPassword(createdDoctor)),
+        doctor: pickFields(createdDoctor, publicDoctorFields),
       },
       { status: 201 }
     );

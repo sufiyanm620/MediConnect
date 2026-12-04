@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { accountFields, pickFields } from "@/lib/response-fields";
 import { limitAuth } from "@/lib/auth-rate-limit";
 import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
@@ -11,7 +12,7 @@ import {
   normalizeNumber,
   normalizeText,
   readJson,
-  serializeMongoDocument,
+
 } from "@/lib/api";
 
 function makeSlug(name) {
@@ -34,11 +35,6 @@ async function makeUniqueSlug(name) {
   return slug;
 }
 
-function withoutPassword(doctor) {
-  const safeDoctor = doctor.toObject ? doctor.toObject() : { ...doctor };
-  delete safeDoctor.password;
-  return safeDoctor;
-}
 
 export async function POST(req) {
   try {
@@ -100,7 +96,7 @@ export async function POST(req) {
       {
         message: "Doctor account created",
 
-        doctor: serializeMongoDocument(withoutPassword(doctor)),
+        doctor: pickFields(doctor, accountFields),
       },
       { status: 201 }
     );

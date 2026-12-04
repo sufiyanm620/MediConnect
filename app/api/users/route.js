@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { accountFields, pickFields } from "@/lib/response-fields";
 import { limitAuth } from "@/lib/auth-rate-limit";
 import { connectDB } from "@/lib/mongodb";
 import bcrypt from "bcryptjs";
@@ -15,14 +16,6 @@ import {
 
 const MIN_PASSWORD_LENGTH = 6;
 
-function safeUser(user) {
-  return {
-    _id: user._id.toString(),
-    name: user.name,
-    email: user.email,
-    createdAt: user.createdAt,
-  };
-}
 
 export async function GET(req) {
   try {
@@ -33,16 +26,11 @@ export async function GET(req) {
     await connectDB();
 
     const users = await User.find({})
-      .select("-password")
+      .select(accountFields.join(" "))
       .sort({ createdAt: -1 })
       .lean();
 
-    return NextResponse.json(
-      users.map((user) => ({
-        ...user,
-        _id: user._id.toString(),
-      }))
-    );
+    return NextResponse.json(users.map((user) => pickFields(user, accountFields)));
   } catch {
     return jsonError("Unable to fetch users", 500);
   }
@@ -130,7 +118,7 @@ export async function PUT(req) {
 
     await connectDB();
 
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email }).select("+password");
 
     if (!user || !(await bcrypt.compare(password, user.password))) {
       return jsonError("Invalid email or password", 401);
@@ -143,14 +131,15 @@ export async function PUT(req) {
 
       email: user.email,
       name: user.name,
-      user: safeUser(user),
+      user: pickFields(user, accountFields),
     });
 
     setAuthCookie(response, "patientToken", token);
 
     return response;
   } catch {
-    return jsonError("Login failed", 500);
+    console.warn("[auth] patient_login_failed");
+    return jsonError("Unable to sign in", 500);
   }
 }
 

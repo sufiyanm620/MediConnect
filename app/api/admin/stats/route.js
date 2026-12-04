@@ -4,7 +4,8 @@ import { verifyAdminRequest } from "@/lib/admin-auth";
 import Doctor from "@/models/Doctor";
 import Appointment from "@/models/Appointment";
 import User from "@/models/User";
-import { jsonError, serializeMongoDocuments } from "@/lib/api";
+import { jsonError } from "@/lib/api";
+import { adminAppointmentFields, pickFields } from "@/lib/response-fields";
 
 export async function GET(req) {
   try {
@@ -18,7 +19,7 @@ export async function GET(req) {
       Doctor.estimatedDocumentCount(),
       Appointment.estimatedDocumentCount(),
       User.estimatedDocumentCount(),
-      Appointment.find({}).sort({ createdAt: -1 }).limit(5).lean(),
+      Appointment.find({}).select(adminAppointmentFields.join(" ")).sort({ createdAt: -1 }).limit(5).lean(),
     ]);
 
     return NextResponse.json({
@@ -26,7 +27,7 @@ export async function GET(req) {
       appointments,
       patients,
       users: patients,
-      latestBookings: serializeMongoDocuments(latestBookings),
+      latestBookings: latestBookings.map((booking) => pickFields(booking, adminAppointmentFields)),
     });
   } catch {
     return jsonError("Unable to fetch stats", 500);

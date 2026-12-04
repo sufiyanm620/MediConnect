@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ownDoctorFields, pickFields, publicDoctorFields } from "@/lib/response-fields";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import Doctor from "@/models/Doctor";
@@ -9,7 +10,7 @@ import {
   jsonError,
   normalizeText,
   readJson,
-  serializeMongoDocument,
+
 } from "@/lib/api";
 
 const editableFields = [
@@ -28,13 +29,6 @@ const editableFields = [
   "address",
 ];
 
-function withoutPassword(document) {
-  if (!document) return null;
-
-  const safeDocument = document.toObject ? document.toObject() : { ...document };
-  delete safeDocument.password;
-  return safeDocument;
-}
 
 export async function GET(_req, { params }) {
   try {
@@ -42,15 +36,14 @@ export async function GET(_req, { params }) {
 
     await connectDB();
 
-    const doctor = mongoose.Types.ObjectId.isValid(id)
-      ? await Doctor.findById(id)
-      : await Doctor.findOne({ slug: id });
+    const lookup = mongoose.Types.ObjectId.isValid(id) ? Doctor.findById(id) : Doctor.findOne({ slug: id });
+    const doctor = await lookup.select(publicDoctorFields.join(" ")).lean();
 
     if (!doctor) {
       return jsonError("Doctor not found", 404);
     }
 
-    return NextResponse.json(serializeMongoDocument(withoutPassword(doctor)));
+    return NextResponse.json(pickFields(doctor, publicDoctorFields));
   } catch {
     return jsonError("Unable to fetch doctor", 500);
   }
@@ -91,7 +84,7 @@ export async function PATCH(req, { params }) {
 
     return NextResponse.json({
       message: "Doctor updated",
-      doctor: serializeMongoDocument(withoutPassword(doctor)),
+      doctor: pickFields(doctor, ownDoctorFields),
     });
   } catch {
     return jsonError("Unable to update doctor", 500);

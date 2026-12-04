@@ -5,7 +5,7 @@ const DoctorSchema = new mongoose.Schema(
     name: { type: String, required: true },
     slug: { type: String, unique: true, sparse: true },
     email: { type: String, unique: true, sparse: true, lowercase: true, trim: true },
-    password: String,
+    password: { type: String, select: false },
     role: { type: String, default: "doctor" },
     specialization: { type: String, required: true },
     degree: { type: String, default: "MBBS" },

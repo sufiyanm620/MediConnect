@@ -8,18 +8,15 @@ import { generateTimeSlots, isPastDate } from "@/lib/appointment-slots";
 import { verifyAdminRequest } from "@/lib/admin-auth";
 import { verifyRoleRequest, verifyToken } from "@/lib/auth";
 import { roles } from "@/lib/role-routing";
+import { appointmentFields, pickFields } from "@/lib/response-fields";
+import { doctorOwnershipFilter, patientOwnershipFilter } from "@/lib/appointment-ownership";
 import {
   appointmentStatuses,
   jsonError,
   normalizeEmail,
   normalizeText,
   readJson,
-  serializeMongoDocuments,
 } from "@/lib/api";
-
-function serialize(document) {
-  return serializeMongoDocuments(document);
-}
 
 const activeBookingStatuses = ["pending", "approved"];
 
@@ -29,8 +26,8 @@ function requestedRole(req) {
 }
 
 function appointmentFilter(actor, id) {
-  if (actor === "patient") return { patientId: id };
-  if (actor === "doctor") return { doctorId: id };
+  if (actor === "patient") return patientOwnershipFilter(id);
+  if (actor === "doctor") return doctorOwnershipFilter(id);
   return {};
 }
 
@@ -89,12 +86,15 @@ export async function GET(req) {
         status: "completed",
         rating: { $gte: 1 },
       })
-        .select("name rating review createdAt")
+        .select("rating review")
         .sort({ createdAt: -1 })
         .limit(8)
         .lean();
 
-      return NextResponse.json(serialize(reviews));
+      return NextResponse.json(reviews.map((review) => ({
+        name: "Patient",
+        ...pickFields(review, ["rating", "review"]),
+      })));
     }
 
     const actor = requestedRole(req);
@@ -130,9 +130,10 @@ export async function GET(req) {
       ? { email: requestedEmail }
       : appointmentFilter(actor, session.id);
 
-    const appointments = await Appointment.find(query).sort({ createdAt: -1 }).lean();
+    const fields = appointmentFields[actor];
+    const appointments = await Appointment.find(query).select(fields.join(" ")).sort({ createdAt: -1 }).lean();
 
-    return NextResponse.json(serialize(appointments));
+    return NextResponse.json(appointments.map((appointment) => pickFields(appointment, fields)));
   } catch {
     return jsonError("Unable to fetch appointments", 500);
   }
@@ -313,7 +314,7 @@ export async function PATCH(req) {
 
       return NextResponse.json({
         message: "Review saved",
-        appointment: serializeMongoDocuments([currentAppointment.toObject()])[0],
+        appointment: pickFields(currentAppointment, appointmentFields[actor]),
       });
     }
 
@@ -341,7 +342,7 @@ export async function PATCH(req) {
 
     return NextResponse.json({
       message: "Appointment updated",
-      appointment: serializeMongoDocuments([currentAppointment.toObject()])[0],
+      appointment: pickFields(currentAppointment, appointmentFields[actor]),
     });
   } catch (error) {
     if (isDuplicateBookingSlotError(error)) {

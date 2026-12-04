@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import { verifyRoleRequest } from "@/lib/auth";
 import Doctor from "@/models/Doctor";
-import { cleanObject, jsonError, readJson, serializeMongoDocument } from "@/lib/api";
+import { cleanObject, jsonError, readJson } from "@/lib/api";
+import { ownDoctorFields, pickFields } from "@/lib/response-fields";
 
 const editableFields = [
   "name",
@@ -20,39 +20,28 @@ const editableFields = [
   "address",
 ];
 
-function withoutPassword(document) {
-  if (!document) return null;
-
-  const safeDocument = document.toObject ? document.toObject() : { ...document };
-  delete safeDocument.password;
-  return safeDocument;
-}
-
 export async function GET(req) {
-  const doctorPayload = verifyRoleRequest(req, "doctor", "doctorToken");
+  try {
+    const doctorPayload = verifyRoleRequest(req, "doctor");
 
-  if (!doctorPayload) {
-    return jsonError("Doctor access required", 401);
+    if (!doctorPayload) return jsonError("Authentication required", 401);
+
+    await connectDB();
+    const doctor = await Doctor.findById(doctorPayload.id).select(ownDoctorFields.join(" ")).lean();
+    if (!doctor) return jsonError("Doctor not found", 404);
+
+    return NextResponse.json(pickFields(doctor, ownDoctorFields));
+  } catch {
+    return jsonError("Unable to fetch doctor profile", 500);
   }
-
-  await connectDB();
-  const doctor = mongoose.Types.ObjectId.isValid(doctorPayload.id)
-    ? await Doctor.findById(doctorPayload.id)
-    : await Doctor.findOne({ email: doctorPayload.email });
-
-  if (!doctor) {
-    return jsonError("Doctor not found", 404);
-  }
-
-  return NextResponse.json(serializeMongoDocument(withoutPassword(doctor)));
 }
 
 export async function PATCH(req) {
   try {
-    const doctorPayload = verifyRoleRequest(req, "doctor", "doctorToken");
+    const doctorPayload = verifyRoleRequest(req, "doctor");
 
     if (!doctorPayload) {
-      return jsonError("Doctor access required", 401);
+      return jsonError("Authentication required", 401);
     }
 
     const body = await readJson(req);
@@ -63,11 +52,8 @@ export async function PATCH(req) {
 
     await connectDB();
 
-    const filter = mongoose.Types.ObjectId.isValid(doctorPayload.id)
-      ? { _id: doctorPayload.id }
-      : { email: doctorPayload.email };
-    const doctor = await Doctor.findOneAndUpdate(
-      filter,
+    const doctor = await Doctor.findByIdAndUpdate(
+      doctorPayload.id,
       cleanObject(body, editableFields),
       { new: true, runValidators: true }
     );
@@ -78,7 +64,7 @@ export async function PATCH(req) {
 
     return NextResponse.json({
       message: "Doctor profile updated",
-      doctor: serializeMongoDocument(withoutPassword(doctor)),
+      doctor: pickFields(doctor, ownDoctorFields),
     });
   } catch {
     return jsonError("Unable to update doctor profile", 500);

@@ -1,11 +1,8 @@
 import { NextResponse } from "next/server";
-import { getAuthSecret } from "@/lib/auth";
+import { verifyAdminRequest } from "@/lib/admin-auth";
+import { jsonError } from "@/lib/api";
 
-export async function GET() {
-  return NextResponse.json({
-    adminEmailConfigured: Boolean(process.env.ADMIN_EMAIL),
-    adminPasswordConfigured: Boolean(process.env.ADMIN_PASSWORD),
-    authSecretConfigured: Boolean(getAuthSecret()),
-    requiredEnv: ["ADMIN_EMAIL", "ADMIN_PASSWORD", "AUTH_SECRET"],
-  });
+export async function GET(req) {
+  if (!verifyAdminRequest(req)) return jsonError("Authentication required", 401);
+  return NextResponse.json({ status: "ok" });
 }
