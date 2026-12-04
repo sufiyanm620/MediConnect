@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { getLoginDestination } from "@/lib/role-routing";
 
 export default function AdminLoginPage() {
   const [email, setEmail] = useState("");
@@ -22,7 +23,8 @@ export default function AdminLoginPage() {
       const data = await res.json();
 
       if (res.ok) {
-        window.location.href = "/admin/dashboard";
+        const nextPath = new URLSearchParams(window.location.search).get("next");
+        window.location.assign(getLoginDestination(nextPath, "admin", window.location.origin));
       } else {
         setStatus({ type: "error", message: data.error || "Invalid credentials." });
       }

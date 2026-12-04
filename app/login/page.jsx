@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Navbar from "../components/navbar";
+import { getLoginDestination } from "@/lib/role-routing";
 
 const roles = [
   { id: "patient", label: "Patient" },
@@ -46,22 +47,8 @@ export default function LoginPage() {
       const data = await res.json();
 
       if (res.ok) {
-        if (role === "admin") {
-          localStorage.setItem("adminToken", data.token);
-          window.location.href = nextPath || "/admin/dashboard";
-          return;
-        }
-
-        if (role === "doctor") {
-          localStorage.setItem("doctorToken", data.token);
-          localStorage.setItem("doctorEmail", data.doctor.email);
-          window.location.href = nextPath || "/doctor/dashboard";
-          return;
-        }
-
         if (!createAccount) {
-          localStorage.setItem("userEmail", data.email);
-          window.location.href = nextPath || "/appointments";
+          window.location.assign(getLoginDestination(nextPath, role, window.location.origin));
           return;
         }
         setStatus({ type: "success", message: "Account created successfully." });

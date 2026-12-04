@@ -110,7 +110,7 @@ export default function MyAppointments() {
 
   return (
     <main>
-      <Navbar account />
+      <Navbar />
 
       <section className="page-shell section-block">
         <h1 className="mb-6 text-2xl font-semibold text-[#f8fbff]">My appointments</h1>

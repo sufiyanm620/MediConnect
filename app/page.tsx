@@ -44,7 +44,7 @@ export default function HomePage() {
 
   return (
     <main>
-      <Navbar account />
+      <Navbar />
 
       <section className="page-shell">
         <div className="hero-card">

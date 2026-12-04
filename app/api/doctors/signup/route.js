@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { limitAuth } from "@/lib/auth-rate-limit";
 import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
 import Doctor from "@/models/Doctor";
@@ -49,6 +50,8 @@ export async function POST(req) {
 
     const name = normalizeText(body.name);
     const email = normalizeEmail(body.email);
+    const limited = limitAuth("signup", "doctor", email);
+    if (limited) return limited;
     const password = typeof body.password === "string" ? body.password : "";
     const specialization = normalizeText(body.specialization);
     const fees = normalizeText(body.fees) || "$50";
@@ -96,7 +99,7 @@ export async function POST(req) {
     const response = NextResponse.json(
       {
         message: "Doctor account created",
-        token,
+
         doctor: serializeMongoDocument(withoutPassword(doctor)),
       },
       { status: 201 }
@@ -106,12 +109,11 @@ export async function POST(req) {
 
     return response;
   } catch (error) {
-    console.error("Doctor signup failed:", error?.message || error);
-
     if (error?.code === 11000) {
       return jsonError("Doctor already exists", 409);
     }
 
-    return jsonError("Doctor signup failed", 500);
+    console.warn("[auth] doctor_signup_failed");
+    return jsonError("Unable to create account", 500);
   }
 }

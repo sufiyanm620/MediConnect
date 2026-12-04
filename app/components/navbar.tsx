@@ -1,13 +1,11 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import toast from "react-hot-toast";
+import { logoutRole } from "@/lib/browser-session";
 import { getPageRole } from "@/lib/role-routing";
-
-type NavbarProps = {
-  account?: boolean;
-};
+import { useVerifiedRole } from "./session";
 
 const links = [
   { href: "/", label: "Home" },
@@ -15,8 +13,6 @@ const links = [
   { href: "/about", label: "About" },
   { href: "/contact", label: "Contact" },
 ];
-
-type SessionRole = "patient" | "doctor" | "admin" | null;
 
 const roleMenu = {
   patient: [
@@ -35,14 +31,6 @@ const roleMenu = {
   ],
 };
 
-function getStoredRole(): SessionRole {
-  if (localStorage.getItem("adminToken")) return "admin";
-  if (localStorage.getItem("doctorToken")) return "doctor";
-  if (localStorage.getItem("userEmail")) return "patient";
-
-  return null;
-}
-
 export function Logo() {
   return (
     <Link href="/" className="brand" aria-label="MediNova AI home">
@@ -52,33 +40,15 @@ export function Logo() {
   );
 }
 
-export default function Navbar(_props: NavbarProps) {
+export default function Navbar() {
   const pathname = usePathname();
-  const storedRole = useSyncExternalStore(
-    (onStoreChange) => {
-      window.addEventListener("storage", onStoreChange);
-      return () => window.removeEventListener("storage", onStoreChange);
-    },
-    getStoredRole,
-    () => null
-  );
-  const pageRole = getPageRole(pathname);
-  const currentRole: SessionRole = pageRole && storedRole !== pageRole ? null : storedRole;
+  const currentRole = useVerifiedRole(getPageRole(pathname));
   const hasSession = Boolean(currentRole);
   const menuItems = currentRole ? roleMenu[currentRole] : [];
 
   const logout = async () => {
-    await Promise.all([
-      fetch("/api/users", { method: "DELETE" }).catch(() => null),
-      fetch("/api/doctors/login", { method: "DELETE" }).catch(() => null),
-      fetch("/api/admin/login", { method: "DELETE" }).catch(() => null),
-    ]);
-
-    localStorage.removeItem("userEmail");
-    localStorage.removeItem("doctorToken");
-    localStorage.removeItem("adminToken");
-    localStorage.removeItem("doctorEmail");
-    window.location.href = "/login";
+    if (!currentRole) return;
+    await logoutRole(currentRole).catch(() => toast.error("Unable to sign out. Please try again."));
   };
 
   return (

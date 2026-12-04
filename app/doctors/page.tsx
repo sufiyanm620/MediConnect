@@ -72,7 +72,7 @@ export default function DoctorsPage() {
 
   return (
     <main>
-      <Navbar account />
+      <Navbar />
 
       <section className="page-shell section-block">
         <p className="mb-6 text-[#4f5560]">

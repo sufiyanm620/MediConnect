@@ -55,3 +55,27 @@ review, and admin statistics.
 
 The legacy `migrate:booking-slots` command applies database writes. It is separate
 from installation, builds, and tests.
+
+## Authentication
+
+- Browser logins set an HttpOnly cookie for the chosen role. The session endpoint
+  returns only the verified role. Public pages select admin, doctor, then patient
+  when multiple sessions coexist. Protected pages only consider their own role.
+- Protected pages redirect with a relative login URL, which preserves the
+  browser's scheme, host, and port. The login page validates the return path
+  against the signed-in role before navigating.
+- Appointment list and update requests require one `scope` query parameter
+  (`patient`, `doctor`, or `admin`). Booking and deletion are fixed to patient and
+  admin, respectively. The public review request does not require a session.
+- API clients that already have a JWT can send it as `Authorization: Bearer`
+  without authentication cookies. Browser sign-in responses do not issue a token
+  in JSON. The server rejects mixed authentication transports.
+- Browser mutations must come from the same origin. For a reverse proxy that
+  rewrites the application origin as seen by Next.js, set the server-only
+  `AUTH_ALLOWED_ORIGIN` to the exact public origin (scheme, host, and port).
+- Role-specific logout expires that cookie and clears legacy authentication
+  storage. JWTs remain stateless. A separately retained token expires on its
+  original schedule.
+- Sign-in and signup limit attempts per normalized email and per role in fixed
+  windows that expire automatically. The limits are shared by route aliases
+  within a Node process. Horizontally scaled deployments need shared counters.

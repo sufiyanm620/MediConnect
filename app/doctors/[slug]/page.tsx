@@ -52,7 +52,7 @@ export default function DoctorProfile() {
   if (!doctor) {
     return (
       <main>
-        <Navbar account />
+        <Navbar />
         <section className="page-shell section-block">
           <h1 className="text-3xl font-bold">Doctor not found</h1>
           <Link href="/doctors" className="primary-button mt-6">
@@ -80,7 +80,7 @@ export default function DoctorProfile() {
 
   return (
     <main>
-      <Navbar account />
+      <Navbar />
 
       <section className="page-shell profile-page">
         <div className="profile-layout">

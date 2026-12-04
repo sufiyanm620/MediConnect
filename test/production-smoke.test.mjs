@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { get } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { MongoClient } from "mongodb";
+import jwt from "jsonwebtoken";
 import { after, before, test } from "node:test";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
@@ -15,6 +17,7 @@ const host = "127.0.0.1";
 const patient = { name: "Smoke Patient", email: "patient@example.test", password: "test-patient-password" };
 const doctor = { name: "Smoke Doctor", email: "doctor@example.test", password: "test-doctor-password" };
 const admin = { email: "admin@example.test", password: "test-admin-password" };
+const testSecret = "mediconnect-isolated-smoke-test-only";
 let sandbox;
 let mongo;
 let app;
@@ -96,7 +99,7 @@ before(async () => {
     NODE_ENV: "production",
     NEXT_TELEMETRY_DISABLED: "1",
     MONGODB_URI: uri,
-    AUTH_SECRET: "mediconnect-isolated-smoke-test-only",
+    AUTH_SECRET: testSecret,
     ADMIN_EMAIL: admin.email,
     ADMIN_PASSWORD: admin.password,
   });
@@ -119,9 +122,11 @@ after(async () => {
   }
 });
 
-function request(path, { method = "GET", body, cookie } = {}) {
+function request(path, { method = "GET", body, cookie, origin = baseUrl, authorization } = {}) {
   const headers = {};
   if (cookie) headers.cookie = cookie;
+  if (authorization) headers.authorization = authorization;
+  if (method !== "GET" && origin) headers.origin = origin;
   if (body !== undefined) headers["content-type"] = "application/json";
   return fetch(new URL(path, baseUrl), {
     method, headers, redirect: "manual", signal: AbortSignal.timeout(10000),
@@ -136,10 +141,12 @@ async function read(response, status) {
 
 async function signIn(path, account, expectedCookie, method = "POST") {
   const response = await request(path, { method, body: account });
-  await read(response, 200);
+  const payload = await read(response, 200);
+  assert.equal("token" in payload, false);
   const session = response.headers.getSetCookie().find((cookie) => cookie.startsWith(`${expectedCookie}=`));
   assert.ok(session, `The server must set the ${expectedCookie} cookie`);
   assert.match(session.slice(session.indexOf(";")), /HttpOnly/i);
+  assert.match(session.slice(session.indexOf(";")), /Secure/i);
   return session.split(";", 1)[0];
 }
 
@@ -153,6 +160,43 @@ test("public discovery and protected pages respond in production mode", async ()
   await read(await request("/api/admin/stats"), 401);
 });
 
+test("booking redirects retain the browser origin and ignore forwarded hosts", async () => {
+  const port = new URL(baseUrl).port;
+  const booking = "/doctors/smoke-doctor/book?from=directory&from=search";
+  const origins = [
+    `http://localhost:${port}`,
+    `http://127.0.0.1:${port}`,
+    "https://booking.example.test",
+    "https://clinic.example.test:8443",
+  ];
+
+  for (const origin of origins) {
+    const target = new URL(origin);
+    const response = await new Promise((resolve, reject) => {
+      const request = get(new URL(booking, baseUrl), {
+        headers: {
+          host: target.host,
+          "x-forwarded-host": "untrusted.example.test:7443",
+          "x-forwarded-proto": target.protocol.slice(0, -1),
+          forwarded: "host=untrusted.example.test;proto=http",
+        },
+        timeout: 5000,
+      }, (res) => {
+        res.resume();
+        resolve(res);
+      });
+      request.on("error", reject);
+      request.on("timeout", () => request.destroy(new Error("Booking redirect timed out")));
+    });
+    assert.equal(response.statusCode, 307, origin);
+    assert.match(response.headers.location || "", /^\/login\?/);
+    const destination = new URL(response.headers.location, origin);
+    assert.equal(destination.origin, origin);
+    assert.equal(destination.searchParams.get("next"), booking);
+    assert.match(response.headers["cache-control"] || "", /no-store/);
+  }
+});
+
 test("patient, doctor and admin complete a synthetic appointment through the API", async () => {
   await read(await request("/api/users", { method: "POST", body: patient }), 201);
   const patientCookie = await signIn("/api/users", patient, "patientToken", "PUT");
@@ -164,6 +208,10 @@ test("patient, doctor and admin complete a synthetic appointment through the API
   }), 201);
   const doctorCookie = await signIn("/api/doctors/login", doctor, "doctorToken");
   const allCookies = [patientCookie, doctorCookie, adminCookie].join("; ");
+  for (const role of ["patient", "doctor", "admin"]) {
+    const session = await read(await request(`/api/auth/session?role=${role}`, { cookie: allCookies }), 200);
+    assert.deepEqual(session, { role });
+  }
   const bookingPage = `/doctors/${created.slug}/book`;
   assert.equal((await request(bookingPage, { cookie: patientCookie })).status, 200);
   assert.equal((await request(bookingPage, { cookie: doctorCookie })).status, 307);
@@ -217,6 +265,26 @@ test("patient, doctor and admin complete a synthetic appointment through the API
   assert.equal(stats.patients, 1);
   assert.equal(stats.doctors, 1);
 
+  const expired = jwt.sign({ role: "admin", email: admin.email }, testSecret, { expiresIn: -1 });
+  const invalidAlgorithm = jwt.sign({ role: "admin", email: admin.email }, testSecret, {
+    algorithm: "HS384", expiresIn: 60,
+  });
+  const noExpiry = jwt.sign({ role: "admin", email: admin.email }, testSecret);
+  for (const invalid of [expired, invalidAlgorithm, noExpiry]) {
+    const cookie = [patientCookie, doctorCookie, `adminToken=${invalid}`].join("; ");
+    await read(await request("/api/appointments?scope=admin", { cookie }), 401);
+    assert.deepEqual(await read(await request("/api/auth/session?role=admin", { cookie }), 200), { role: null });
+    assert.equal((await request("/admin/dashboard", { cookie })).status, 307);
+  }
+  const authorization = `Bearer ${adminCookie.slice(adminCookie.indexOf("=") + 1)}`;
+  await read(await request("/api/appointments?scope=admin", { authorization }), 200);
+  await read(await request("/api/appointments?scope=admin", { authorization, cookie: allCookies }), 401);
+  for (const origin of ["https://outside.example.test", null]) {
+    await read(await request("/api/appointments?scope=admin", {
+      method: "PATCH", cookie: allCookies, origin, body: { id, status: "cancelled" },
+    }), 403);
+  }
+
   for (const [path, cookie] of [
     ["/my-appointments", patientCookie],
     ["/doctor/dashboard", doctorCookie],
@@ -226,4 +294,29 @@ test("patient, doctor and admin complete a synthetic appointment through the API
     assert.equal(response.status, 200);
     await response.body?.cancel();
   }
+
+  const logoutRoutes = { patient: "/api/users", doctor: "/api/doctors/login", admin: "/api/admin/login" };
+  for (const [role, path] of Object.entries(logoutRoutes)) {
+    const logout = await request(path, { method: "DELETE", cookie: allCookies });
+    await read(logout, 200);
+    const cleared = logout.headers.getSetCookie();
+    assert.equal(cleared.length, 1);
+    assert.ok(cleared[0].startsWith(`${role}Token=;`));
+    assert.match(cleared[0], /Max-Age=0/i);
+    const remaining = allCookies.split("; ").filter((cookie) => !cookie.startsWith(`${role}Token=`)).join("; ");
+    assert.deepEqual(await read(await request(`/api/auth/session?role=${role}`, { cookie: remaining }), 200), { role: null });
+    const otherRole = role === "doctor" ? "admin" : "doctor";
+    assert.deepEqual(await read(await request(`/api/auth/session?role=${otherRole}`, { cookie: remaining }), 200), { role: otherRole });
+  }
 }, { timeout: 60000 });
+
+test("patient login routes share a rate limit without blocking a different patient", async () => {
+  const account = { email: "throttled@example.test", password: "synthetic-password" };
+  for (let i = 0; i < 10; i += 1) {
+    await read(await request("/api/auth/login", { method: "POST", body: account }), 401);
+  }
+  const response = await request("/api/users", { method: "PUT", body: account });
+  await read(response, 429);
+  assert.ok(Number(response.headers.get("retry-after")) > 0);
+  await signIn("/api/users", patient, "patientToken", "PUT");
+});

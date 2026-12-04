@@ -132,7 +132,6 @@ export default function BookPage() {
       const data = await res.json();
 
       if (res.ok) {
-        localStorage.setItem("userEmail", form.email);
         setStatus({ type: "success", message: "Appointment booked successfully." });
         toast.success("Appointment booked successfully.", { id: toastId });
       } else {
@@ -149,7 +148,7 @@ export default function BookPage() {
 
   return (
     <main>
-      <Navbar account />
+      <Navbar />
       <section className="page-shell auth-center">
         <div className="auth-form-card">
           <div className="auth-form-header">

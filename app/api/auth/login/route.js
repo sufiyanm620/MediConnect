@@ -1,4 +1,5 @@
 import { connectDB } from "@/lib/mongodb";
+import { limitAuth } from "@/lib/auth-rate-limit";
 import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
 import User from "@/models/User";
@@ -14,6 +15,10 @@ export async function POST(req) {
     }
 
     const email = normalizeEmail(body.email);
+
+    const limited = limitAuth("login", "patient", email);
+
+    if (limited) return limited;
     const password = normalizeText(body.password);
 
     if (!email || !password) {
@@ -41,7 +46,7 @@ export async function POST(req) {
     const token = createToken(user);
     const response = NextResponse.json({
       message: "Login successful",
-      token,
+
       user: {
         _id: user._id.toString(),
         name: user.name,

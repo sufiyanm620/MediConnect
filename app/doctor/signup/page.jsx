@@ -44,8 +44,6 @@ export default function DoctorSignupPage() {
         return;
       }
 
-      localStorage.setItem("doctorToken", data.token);
-      localStorage.setItem("doctorEmail", data.doctor.email);
       toast.success("Doctor account created.", { id: toastId });
       window.location.href = "/doctor/dashboard";
     } catch {

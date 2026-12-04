@@ -135,7 +135,7 @@ export default function PatientProfilePage() {
 
   return (
     <main>
-      <Navbar account />
+      <Navbar />
       <section className="page-shell section-block">
         <div className="dashboard-page-title">
           <p>Patient workspace</p>
