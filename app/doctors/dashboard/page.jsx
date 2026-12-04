@@ -47,7 +47,7 @@ export default function Dashboard() {
 
   const updateAppointment = async (id, nextStatus) => {
     const toastId = toast.loading("Updating appointment...");
-    const res = await fetch("/api/appointments", {
+    const res = await fetch("/api/appointments?scope=doctor", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, status: nextStatus }),

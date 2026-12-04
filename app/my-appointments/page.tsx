@@ -39,7 +39,7 @@ export default function MyAppointments() {
   const [status, setStatus] = useState("");
 
   useEffect(() => {
-    fetch("/api/appointments")
+    fetch("/api/appointments?scope=patient")
       .then((res) => res.json())
       .then((data) => {
         if (Array.isArray(data)) {
@@ -64,7 +64,7 @@ export default function MyAppointments() {
 
   const cancelAppointment = async (id: string) => {
     const toastId = toast.loading("Cancelling appointment...");
-    const res = await fetch("/api/appointments", {
+    const res = await fetch("/api/appointments?scope=patient", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, status: "cancelled" }),
@@ -87,7 +87,7 @@ export default function MyAppointments() {
     if (!selected) return;
 
     const toastId = toast.loading("Saving review...");
-    const res = await fetch("/api/appointments", {
+    const res = await fetch("/api/appointments?scope=patient", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: selected._id, rating: Number(rating), review }),

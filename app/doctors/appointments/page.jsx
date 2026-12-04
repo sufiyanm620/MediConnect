@@ -24,7 +24,7 @@ export default function Appointments() {
   }, []);
 
   const updateAppointment = async (id, nextStatus) => {
-    const res = await fetch("/api/appointments", {
+    const res = await fetch("/api/appointments?scope=doctor", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, status: nextStatus }),

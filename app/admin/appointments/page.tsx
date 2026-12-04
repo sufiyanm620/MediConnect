@@ -21,7 +21,7 @@ export default function AdminAppointments() {
   const [status, setStatus] = useState("");
 
   useEffect(() => {
-    fetch("/api/appointments")
+    fetch("/api/appointments?scope=admin")
       .then((res) => res.json())
       .then((data) => {
         if (Array.isArray(data)) {
@@ -35,7 +35,7 @@ export default function AdminAppointments() {
   }, []);
 
   const updateAppointment = async (id: string, nextStatus: string) => {
-    const res = await fetch("/api/appointments", {
+    const res = await fetch("/api/appointments?scope=admin", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, status: nextStatus }),

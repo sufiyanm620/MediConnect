@@ -163,6 +163,10 @@ test("patient, doctor and admin complete a synthetic appointment through the API
     body: { ...doctor, specialization: "General physician", fees: "$50", address: ["Test clinic"] },
   }), 201);
   const doctorCookie = await signIn("/api/doctors/login", doctor, "doctorToken");
+  const allCookies = [patientCookie, doctorCookie, adminCookie].join("; ");
+  const bookingPage = `/doctors/${created.slug}/book`;
+  assert.equal((await request(bookingPage, { cookie: patientCookie })).status, 200);
+  assert.equal((await request(bookingPage, { cookie: doctorCookie })).status, 307);
 
   const directory = await read(await request("/api/doctors"), 200);
   assert.equal(directory.some((entry) => entry._id === created._id), true);
@@ -175,10 +179,13 @@ test("patient, doctor and admin complete a synthetic appointment through the API
   const booking = {
     doctor: doctor.name, doctorId: created._id, date, time, symptoms: "Synthetic consultation",
   };
-  const { id } = await read(await request("/api/appointments", {
+  await read(await request("/api/appointments?scope=patient", {
+    method: "POST", cookie: doctorCookie, body: booking,
+  }), 401);
+  const { id } = await read(await request("/api/appointments?scope=patient", {
     method: "POST", cookie: patientCookie, body: booking,
   }), 201);
-  const slots = await read(await request(`/api/appointments?slotDoctor=${created._id}&slotDate=${date}`, {
+  const slots = await read(await request(`/api/appointments?scope=patient&slotDoctor=${created._id}&slotDate=${date}`, {
     cookie: patientCookie,
   }), 200);
   assert.deepEqual(slots.bookedSlots, [time]);
@@ -187,15 +194,22 @@ test("patient, doctor and admin complete a synthetic appointment through the API
     cookie: doctorCookie,
   }), 200);
   assert.equal(doctorAppointments.find((entry) => entry._id === id)?.status, "pending");
+  await read(await request("/api/appointments", { cookie: allCookies }), 400);
+  await read(await request("/api/appointments?scope=admin", { cookie: doctorCookie }), 401);
+  const adminAppointments = await read(await request("/api/appointments?scope=admin", {
+    cookie: allCookies,
+  }), 200);
+  assert.equal(adminAppointments.some((entry) => entry._id === id), true);
   for (const status of ["approved", "completed"]) {
-    const change = await read(await request("/api/appointments", {
-      method: "PATCH", cookie: doctorCookie, body: { id, status },
+    const scope = status === "approved" ? "admin" : "doctor";
+    const change = await read(await request(`/api/appointments?scope=${scope}`, {
+      method: "PATCH", cookie: allCookies, body: { id, status },
     }), 200);
     assert.equal(change.appointment.status, status);
   }
 
-  const review = await read(await request("/api/appointments", {
-    method: "PATCH", cookie: patientCookie, body: { id, rating: 5, review: "Synthetic review" },
+  const review = await read(await request("/api/appointments?scope=patient", {
+    method: "PATCH", cookie: allCookies, body: { id, rating: 5, review: "Synthetic review" },
   }), 200);
   assert.equal(review.appointment.rating, 5);
   const stats = await read(await request("/api/admin/stats", { cookie: adminCookie }), 200);

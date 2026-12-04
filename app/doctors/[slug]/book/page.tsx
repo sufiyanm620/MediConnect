@@ -95,7 +95,7 @@ export default function BookPage() {
     if (!doctor) return;
 
     const slotDoctor = doctor._id || doctor.name;
-    fetch(`/api/appointments?slotDoctor=${encodeURIComponent(slotDoctor)}&slotDate=${form.date}`)
+    fetch(`/api/appointments?scope=patient&slotDoctor=${encodeURIComponent(slotDoctor)}&slotDate=${form.date}`)
       .then((res) => res.json())
       .then((data) => setBookedSlots(Array.isArray(data.bookedSlots) ? data.bookedSlots : []))
       .catch(() => setBookedSlots([]));
@@ -119,7 +119,7 @@ export default function BookPage() {
     const toastId = toast.loading("Booking appointment...");
 
     try {
-      const res = await fetch("/api/appointments", {
+      const res = await fetch("/api/appointments?scope=patient", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

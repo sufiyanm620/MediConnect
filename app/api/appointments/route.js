@@ -7,6 +7,7 @@ import User from "@/models/User";
 import { generateTimeSlots, isPastDate } from "@/lib/appointment-slots";
 import { verifyAdminRequest } from "@/lib/admin-auth";
 import { verifyRoleRequest, verifyToken } from "@/lib/auth";
+import { roles } from "@/lib/role-routing";
 import {
   appointmentStatuses,
   jsonError,
@@ -21,6 +22,23 @@ function serialize(document) {
 }
 
 const activeBookingStatuses = ["pending", "approved"];
+
+function requestedRole(req) {
+  const scopes = new URL(req.url).searchParams.getAll("scope");
+  return scopes.length === 1 && roles.includes(scopes[0]) ? scopes[0] : null;
+}
+
+function appointmentFilter(actor, id) {
+  if (actor === "patient") return { patientId: id };
+  if (actor === "doctor") return { doctorId: id };
+  return {};
+}
+
+async function accountExists(actor, session) {
+  if (actor === "admin") return true;
+  if (!mongoose.Types.ObjectId.isValid(session.id)) return false;
+  return Boolean(await (actor === "doctor" ? Doctor : User).exists({ _id: session.id }));
+}
 
 function buildBookingSlotKey(doctorId, date, time) {
   return `${doctorId}:${date}:${time}`;
@@ -64,14 +82,8 @@ export async function GET(req) {
     const slotDoctor = normalizeText(searchParams.get("slotDoctor"));
     const slotDate = normalizeText(searchParams.get("slotDate"));
     const reviewsDoctor = normalizeText(searchParams.get("reviewsDoctor"));
-    const scope = normalizeText(searchParams.get("scope"));
-    const patient = verifyToken(req);
-    const doctor = verifyRoleRequest(req, "doctor", "doctorToken");
-    const isAdmin = verifyAdminRequest(req);
-
-    await connectDB();
-
     if (reviewsDoctor) {
+      await connectDB();
       const reviews = await Appointment.find({
         doctor: reviewsDoctor,
         status: "completed",
@@ -85,12 +97,16 @@ export async function GET(req) {
       return NextResponse.json(serialize(reviews));
     }
 
-    if (!patient && !doctor && !isAdmin) {
-      return jsonError("Authentication required", 401);
-    }
+    const actor = requestedRole(req);
+    if (!actor) return jsonError("A valid appointment scope is required");
+    if ((slotDoctor || slotDate) && actor !== "patient") return jsonError("Patient access required", 403);
+    const session = verifyRoleRequest(req, actor);
+    if (!session) return jsonError("Authentication required", 401);
+    await connectDB();
+    if (!(await accountExists(actor, session))) return jsonError("Authentication required", 401);
 
-    if (slotDoctor && slotDate) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(slotDate)) {
+    if (slotDoctor || slotDate) {
+      if (!slotDoctor || !/^\d{4}-\d{2}-\d{2}$/.test(slotDate)) {
         return jsonError("Invalid slot date");
       }
 
@@ -110,37 +126,9 @@ export async function GET(req) {
       });
     }
 
-    if (scope === "doctor") {
-      if (!doctor) {
-        return jsonError("Doctor access required", 401);
-      }
-
-      if (!mongoose.Types.ObjectId.isValid(doctor.id)) {
-        return jsonError("Invalid doctor session", 401);
-      }
-
-      const loggedInDoctor = await Doctor.findById(doctor.id).select("_id").lean();
-
-      if (!loggedInDoctor) {
-        return jsonError("Doctor not found", 404);
-      }
-
-      const appointments = await Appointment.find({
-        doctorId: loggedInDoctor._id.toString(),
-      })
-        .sort({ createdAt: -1 })
-        .lean();
-
-      return NextResponse.json(serialize(appointments));
-    }
-
-    const query = patient
-      ? { $or: [{ patientId: patient.id }, { userId: patient.id }, { email: patient.email }] }
-      : doctor
-      ? { doctorId: doctor.id }
-      : requestedEmail
+    const query = actor === "admin" && requestedEmail
       ? { email: requestedEmail }
-      : {};
+      : appointmentFilter(actor, session.id);
 
     const appointments = await Appointment.find(query).sort({ createdAt: -1 }).lean();
 
@@ -152,6 +140,10 @@ export async function GET(req) {
 
 export async function POST(req) {
   try {
+    const params = new URL(req.url).searchParams;
+    if (params.has("scope") && requestedRole(req) !== "patient") {
+      return jsonError("Patient access required", 403);
+    }
     const patient = verifyToken(req);
 
     if (!patient) {
@@ -272,6 +264,11 @@ export async function POST(req) {
 
 export async function PATCH(req) {
   try {
+    const actor = requestedRole(req);
+    if (!actor) return jsonError("A valid appointment scope is required");
+    const session = verifyRoleRequest(req, actor);
+    if (!session) return jsonError("Authentication required", 401);
+
     const body = await readJson(req);
 
     if (!body) {
@@ -295,27 +292,9 @@ export async function PATCH(req) {
       return jsonError("Invalid appointment status");
     }
 
-    const patient = verifyToken(req);
-    const doctor = verifyRoleRequest(req, "doctor", "doctorToken");
-    const isAdmin = verifyAdminRequest(req);
-
-    if (!patient && !doctor && !isAdmin) {
-      return jsonError("Authentication required", 401);
-    }
-
     await connectDB();
-
-    const filter = doctor
-      ? {
-          _id: id,
-          doctorId: doctor.id,
-        }
-      : patient
-      ? {
-          _id: id,
-          $or: [{ patientId: patient.id }, { userId: patient.id }, { email: patient.email }],
-        }
-      : { _id: id };
+    if (!(await accountExists(actor, session))) return jsonError("Authentication required", 401);
+    const filter = { _id: id, ...appointmentFilter(actor, session.id) };
 
     const currentAppointment = await Appointment.findOne(filter);
 
@@ -323,9 +302,7 @@ export async function PATCH(req) {
       return jsonError("Appointment not found", 404);
     }
 
-    const actor = doctor ? "doctor" : patient ? "patient" : "admin";
-
-    if (!status && patient && rating) {
+    if (!status && actor === "patient" && rating) {
       if (currentAppointment.status !== "completed") {
         return jsonError("Only completed appointments can be rated", 409);
       }
@@ -377,6 +354,10 @@ export async function PATCH(req) {
 
 export async function DELETE(req) {
   try {
+    const params = new URL(req.url).searchParams;
+    if (params.has("scope") && requestedRole(req) !== "admin") {
+      return jsonError("Admin access required", 403);
+    }
     if (!verifyAdminRequest(req)) {
       return jsonError("Admin access required", 401);
     }

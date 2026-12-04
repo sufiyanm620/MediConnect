@@ -28,7 +28,7 @@ export default function PatientDashboard() {
   useEffect(() => {
     Promise.all([
       fetch("/api/profile").then((res) => res.json()),
-      fetch("/api/appointments").then((res) => res.json()),
+      fetch("/api/appointments?scope=patient").then((res) => res.json()),
     ])
       .then(([profileData, appointmentData]) => {
         if (profileData.error) {

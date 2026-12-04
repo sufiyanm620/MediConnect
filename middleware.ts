@@ -1,19 +1,8 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { getPageRole, rolePages } from "@/lib/role-routing";
 
-const protectedRoutes = [
-  { prefix: "/admin", login: "/admin/login", cookie: "adminToken", role: "admin" },
-  { prefix: "/doctor", login: "/doctor/login", cookie: "doctorToken", role: "doctor" },
-  { prefix: "/doctors/dashboard", login: "/doctor/login", cookie: "doctorToken", role: "doctor" },
-  { prefix: "/doctors/appointments", login: "/doctor/login", cookie: "doctorToken", role: "doctor" },
-  { prefix: "/doctors/profile", login: "/doctor/login", cookie: "doctorToken", role: "doctor" },
-  { prefix: "/appointments", login: "/login", cookie: "patientToken", role: "patient" },
-  { prefix: "/my-appointments", login: "/login", cookie: "patientToken", role: "patient" },
-  { prefix: "/profile", login: "/login", cookie: "patientToken", role: "patient" },
-  { prefix: "/dashboard", login: "/login", cookie: "patientToken", role: "patient" },
-];
-
-type ProtectedRoute = (typeof protectedRoutes)[number];
+type Role = keyof typeof rolePages;
 
 function base64UrlToBytes(value: string) {
   const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
@@ -27,7 +16,7 @@ function base64UrlToString(value: string) {
   return new TextDecoder().decode(base64UrlToBytes(value));
 }
 
-async function verifyJwtRole(token: string | undefined, role: ProtectedRoute["role"]) {
+async function verifyJwtRole(token: string | undefined, role: Role) {
   const secret = process.env.AUTH_SECRET || process.env.ADMIN_SECRET;
 
   if (!token || !secret) {
@@ -79,6 +68,7 @@ function redirectToLogin(req: NextRequest, login: string, cookie: string) {
   const url = req.nextUrl.clone();
 
   url.pathname = login;
+  url.search = "";
   url.searchParams.set("next", `${pathname}${req.nextUrl.search}`);
 
   const response = NextResponse.redirect(url);
@@ -88,30 +78,12 @@ function redirectToLogin(req: NextRequest, login: string, cookie: string) {
 }
 
 export async function middleware(req: NextRequest) {
-  const { pathname } = req.nextUrl;
-  const isBookingRoute = pathname.startsWith("/doctors/") && pathname.endsWith("/book");
-
-  if (pathname === "/doctor/signup") {
-    return NextResponse.next();
-  }
-
-  if (
-    isBookingRoute &&
-    !(await verifyJwtRole(req.cookies.get("patientToken")?.value, "patient"))
-  ) {
-    return redirectToLogin(req, "/login", "patientToken");
-  }
-
-  const matched = protectedRoutes.find(
-    (route) => pathname.startsWith(route.prefix) && pathname !== route.login
-  );
-
-  if (!matched) {
-    return NextResponse.next();
-  }
-
-  if (!(await verifyJwtRole(req.cookies.get(matched.cookie)?.value, matched.role))) {
-    return redirectToLogin(req, matched.login, matched.cookie);
+  const role = getPageRole(req.nextUrl.pathname);
+  if (role) {
+    const cookie = `${role}Token`;
+    if (!(await verifyJwtRole(req.cookies.get(cookie)?.value, role))) {
+      return redirectToLogin(req, rolePages[role].login, cookie);
+    }
   }
 
   return NextResponse.next();
@@ -125,9 +97,9 @@ export const config = {
     "/doctors/appointments/:path*",
     "/doctors/profile/:path*",
     "/doctors/:slug/book",
-    "/appointments",
+    "/appointments/:path*",
     "/my-appointments/:path*",
-    "/profile",
+    "/profile/:path*",
     "/dashboard/:path*",
   ],
 };

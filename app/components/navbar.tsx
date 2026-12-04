@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { getPageRole } from "@/lib/role-routing";
 
 type NavbarProps = {
   account?: boolean;
@@ -51,7 +52,7 @@ export function Logo() {
   );
 }
 
-export default function Navbar({ account = false }: NavbarProps) {
+export default function Navbar(_props: NavbarProps) {
   const pathname = usePathname();
   const storedRole = useSyncExternalStore(
     (onStoreChange) => {
@@ -61,15 +62,8 @@ export default function Navbar({ account = false }: NavbarProps) {
     getStoredRole,
     () => null
   );
-  const currentRole: SessionRole =
-    storedRole ||
-    (pathname.startsWith("/admin")
-      ? "admin"
-      : pathname.startsWith("/doctor") || pathname.startsWith("/doctors/dashboard") || pathname.startsWith("/doctors/appointments") || pathname.startsWith("/doctors/profile")
-      ? "doctor"
-      : account
-      ? "patient"
-      : null);
+  const pageRole = getPageRole(pathname);
+  const currentRole: SessionRole = pageRole && storedRole !== pageRole ? null : storedRole;
   const hasSession = Boolean(currentRole);
   const menuItems = currentRole ? roleMenu[currentRole] : [];
 
