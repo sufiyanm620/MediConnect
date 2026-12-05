@@ -7,6 +7,7 @@ import { clearAuthCookie, createRoleToken, setAuthCookie } from "@/lib/auth";
 import Doctor from "@/models/Doctor";
 import { activeDoctorFilter } from "@/lib/doctor-state";
 import { doctorSessionFilter } from "@/lib/doctor-access";
+import { credentialRules, InputError, validatedFields } from "@/lib/validation";
 import {
   isValidEmail,
   jsonError,
@@ -24,12 +25,13 @@ export async function POST(req) {
       return jsonError("Invalid request body");
     }
 
-    const email = normalizeEmail(body.email);
+    const input = validatedFields(body, credentialRules);
+    const email = normalizeEmail(input.email);
 
     const limited = await limitAuth("login", "doctor", email);
 
     if (limited) return limited;
-    const password = typeof body.password === "string" ? body.password : "";
+    const password = input.password || "";
 
     if (!email || !password) {
       return jsonError("Email and password are required");
@@ -75,7 +77,8 @@ export async function POST(req) {
     setAuthCookie(response, "doctorToken", token);
 
     return response;
-  } catch {
+  } catch (error) {
+    if (error instanceof InputError) return jsonError(error.message);
     console.warn("[auth] doctor_login_failed");
     return jsonError("Unable to sign in", 500);
   }

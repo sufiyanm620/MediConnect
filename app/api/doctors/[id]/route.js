@@ -2,21 +2,20 @@ import { NextResponse } from "next/server";
 import { doctorResponse, doctorStateFields, publicDoctorFields } from "@/lib/response-fields";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
-import { generateTimeSlots } from "@/lib/appointment-slots";
 import Doctor from "@/models/Doctor";
 import { getAdminRequestSession } from "@/lib/admin-auth";
-import { availabilityOptions, changeDoctorState, DoctorOperationError, lifecycleActions } from "@/lib/doctor-lifecycle";
+import { changeDoctorState, DoctorOperationError, lifecycleActions } from "@/lib/doctor-lifecycle";
 import { publicDoctorFilter } from "@/lib/doctor-state";
 import { listDoctors } from "@/services/doctor-directory";
 import { publicReviewSummary } from "@/services/appointment-reads";
 import {
   jsonError,
-  normalizeText,
   readJson,
 
 } from "@/lib/api";
 
 import { doctorProfileUpdates } from "@/lib/doctor-profile";
+import { InputError, textLimit, validatedFields } from "@/lib/validation";
 
 
 export async function GET(req, { params }) {
@@ -65,8 +64,7 @@ export async function PATCH(req, { params }) {
     }
 
     if (Object.hasOwn(body, "action")) {
-      const { action } = body;
-      const reason = normalizeText(body.reason);
+      const { action, reason } = validatedFields(body, { action: textLimit(20), reason: textLimit(500) });
       if (!lifecycleActions.has(action)) return jsonError("Invalid doctor account action");
       if (!reason || reason.length > 500) return jsonError("A reason of 1 to 500 characters is required");
       const doctor = await changeDoctorState({ id, action, actor, reason });
@@ -74,18 +72,6 @@ export async function PATCH(req, { params }) {
     }
 
     const updates = doctorProfileUpdates(body, true);
-    if (updates.availabilityTimings !== undefined && !generateTimeSlots(updates.availabilityTimings).length) {
-      return jsonError("Invalid availability timings");
-    }
-
-    if (updates.name !== undefined && !normalizeText(updates.name)) {
-      return jsonError("Name is required");
-    }
-
-    if (updates.availability !== undefined && !availabilityOptions.has(updates.availability)) {
-      return jsonError("Invalid availability");
-    }
-
     await connectDB();
     const doctor = updates.availability === undefined
       ? await Doctor.findByIdAndUpdate(id, { $set: updates }, { new: true, runValidators: true })
@@ -101,6 +87,7 @@ export async function PATCH(req, { params }) {
       doctor: doctorResponse(doctor, "own"),
     });
   } catch (error) {
+    if (error instanceof InputError) return jsonError(error.message);
     if (error instanceof DoctorOperationError) return jsonError(error.message, error.status);
     return jsonError("Unable to update doctor", 500);
   }

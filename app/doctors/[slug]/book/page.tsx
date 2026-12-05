@@ -172,7 +172,7 @@ export default function BookPage() {
               <span>Email</span>
               <input name="email" type="email" value={form.email} onChange={handleChange} required />
             </label>
-            <label className="auth-field">
+            <div className="auth-field" role="group" aria-label="Date">
               <span>Date</span>
               <div className="slot-scroll">
                 {dateOptions.map((date) => (
@@ -189,8 +189,8 @@ export default function BookPage() {
                   </button>
                 ))}
               </div>
-            </label>
-            <label className="auth-field">
+            </div>
+            <div className="auth-field" role="group" aria-label="Time slot">
               <span>Slot</span>
               {!result && <p className="form-status" role="status">Checking availability...</p>}
               {result?.error && <p className="form-status error" role="alert">{result.error}</p>}
@@ -231,7 +231,7 @@ export default function BookPage() {
                   </div>
                 ))}
               </div>
-            </label>
+            </div>
             <label className="auth-field">
               <span>Reason</span>
               <textarea name="symptoms" value={form.symptoms} onChange={handleChange} required />

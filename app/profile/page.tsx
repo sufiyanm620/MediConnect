@@ -33,22 +33,30 @@ const emptyProfile: ProfileForm = {
 
 export default function PatientProfilePage() {
   const [form, setForm] = useState<ProfileForm>(emptyProfile);
+  const [original, setOriginal] = useState<ProfileForm>(emptyProfile);
+  const [version, setVersion] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState("");
   const [savedImage, setSavedImage] = useState("");
   const [status, setStatus] = useState({ type: "", message: "" });
 
   useEffect(() => {
-    fetch("/api/profile")
+    const controller = new AbortController();
+    setLoading(true);
+    setLoaded(false);
+    setStatus({ type: "", message: "" });
+    fetch("/api/profile", { signal: controller.signal })
       .then((res) => res.json())
       .then((data) => {
+        if (controller.signal.aborted) return;
         if (data.error) {
           setStatus({ type: "error", message: data.error });
           return;
         }
 
-        setForm({
+        const values = {
           name: data.name || "",
           email: data.email || "",
           phone: data.phone || "",
@@ -58,12 +66,16 @@ export default function PatientProfilePage() {
           address: data.address || "",
           medicalHistory: data.medicalHistory || "",
           image: data.image || "",
-        });
+        };
+        setForm(values);
+        setOriginal(values);
+        setLoaded(true);
         setSavedImage(data.image || "");
       })
-      .catch(() => setStatus({ type: "error", message: "Unable to load profile." }))
-      .finally(() => setLoading(false));
-  }, []);
+      .catch(() => { if (!controller.signal.aborted) setStatus({ type: "error", message: "Unable to load profile." }); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [version]);
 
   const updateField = (key: keyof ProfileForm, value: string) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -104,25 +116,33 @@ export default function PatientProfilePage() {
     setStatus({ type: "", message: "" });
     const toastId = toast.loading("Saving profile...");
 
+    const updates = Object.fromEntries((Object.keys(form) as (keyof ProfileForm)[])
+      .filter((key) => form[key] !== original[key]).map((key) => [key, form[key]]));
+    try {
     const res = await fetch("/api/profile", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
+      body: JSON.stringify(updates),
     });
     const data = await res.json();
 
     if (!res.ok) {
       setStatus({ type: "error", message: data.error || "Unable to save profile." });
       toast.error(data.error || "Unable to save profile.", { id: toastId });
-      setSaving(false);
       return;
     }
 
     setStatus({ type: "success", message: "Profile updated." });
+    setOriginal(form);
     setSavedImage(data.profile?.image || form.image);
     setPreview("");
     toast.success("Profile updated.", { id: toastId });
-    setSaving(false);
+    } catch {
+      setStatus({ type: "error", message: "Unable to save profile. Please try again." });
+      toast.error("Unable to save profile.", { id: toastId });
+    } finally {
+      setSaving(false);
+    }
   };
 
   const initials = form.name
@@ -142,6 +162,8 @@ export default function PatientProfilePage() {
           <h1>Profile settings</h1>
         </div>
         {loading ? <p>Loading profile...</p> : null}
+        {!loading && !loaded && <p className="form-status error" role="alert">{status.message}{" "}<button type="button" className="outline-button compact-button" onClick={() => setVersion((value) => value + 1)}>Retry</button></p>}
+        {loaded && (
         <div className="profile-layout items-start">
           <div className="glass-card profile-upload-card">
             {savedImage ? (
@@ -235,7 +257,7 @@ export default function PatientProfilePage() {
               {saving ? "Saving..." : "Save profile"}
             </button>
           </form>
-        </div>
+        </div>)}
       </section>
       <Footer />
     </main>

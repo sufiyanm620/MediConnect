@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
-import { generateTimeSlots } from "@/lib/appointment-slots";
 import { verifyRoleRequest } from "@/lib/auth";
 import Doctor from "@/models/Doctor";
 import { jsonError, readJson } from "@/lib/api";
@@ -8,6 +7,7 @@ import { doctorResponse, doctorStateFields, ownDoctorFields } from "@/lib/respon
 import { doctorSessionFilter } from "@/lib/doctor-access";
 
 import { doctorProfileUpdates } from "@/lib/doctor-profile";
+import { InputError } from "@/lib/validation";
 
 export async function GET(req) {
   try {
@@ -42,13 +42,13 @@ export async function PATCH(req) {
     if ([...doctorStateFields, "sessionVersion", "bookingFence"].some((key) => Object.hasOwn(body, key))) {
       return jsonError("Doctor account status cannot be changed from the profile", 403);
     }
-    if (!generateTimeSlots(body.availabilityTimings).length) return jsonError("Invalid availability timings");
+    const updates = doctorProfileUpdates(body);
 
     await connectDB();
 
     const doctor = await Doctor.findOneAndUpdate(
       doctorSessionFilter(doctorPayload),
-      { $set: doctorProfileUpdates(body) },
+      { $set: updates },
       { new: true, runValidators: true }
     );
 
@@ -60,7 +60,8 @@ export async function PATCH(req) {
       message: "Doctor profile updated",
       doctor: doctorResponse(doctor, "own"),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof InputError) return jsonError(error.message);
     return jsonError("Unable to update doctor profile", 500);
   }
 }

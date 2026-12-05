@@ -6,27 +6,29 @@ import toast from "react-hot-toast";
 import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
 import { specialties } from "../../../lib/doctors";
 import { verificationLabel } from "../../../lib/doctor-state";
+import { requestJson } from "../../components/list-page";
 
 export default function Profile() {
   const [doctor, setDoctor] = useState(null);
+  const [original, setOriginal] = useState(null);
+  const [version, setVersion] = useState(0);
   const [preview, setPreview] = useState("");
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
 
   useEffect(() => {
-    fetch("/api/doctors/me")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.error) {
-          setStatus(data.error);
-          return;
-        }
-
+    const controller = new AbortController();
+    setStatus("");
+    requestJson("/api/doctors/me", { signal: controller.signal })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
         setDoctor(data);
+        setOriginal(data);
         setPreview(data.image || "");
       })
-      .catch(() => setStatus("Unable to load doctor profile."));
-  }, []);
+      .catch((error) => { if (!controller.signal.aborted) setStatus(error.message || "Unable to load doctor profile."); });
+    return () => controller.abort();
+  }, [version]);
 
   const updateField = (key, value) => {
     setDoctor((current) => ({ ...current, [key]: value }));
@@ -69,25 +71,24 @@ export default function Profile() {
     setStatus("");
     const toastId = toast.loading("Saving profile...");
 
-    const res = await fetch("/api/doctors/me", {
+    const updates = Object.fromEntries(Object.entries(doctor).filter(([key, value]) => value !== original?.[key]));
+    try {
+    const { data } = await requestJson("/api/doctors/me", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(doctor),
+      body: JSON.stringify(updates),
     });
-    const data = await res.json();
-
-    if (!res.ok) {
-      setStatus(data.error || "Unable to update doctor profile.");
-      toast.error(data.error || "Unable to update profile.", { id: toastId });
-      setSaving(false);
-      return;
-    }
-
     setDoctor(data.doctor);
+    setOriginal(data.doctor);
     setPreview(data.doctor.image || "");
     setStatus("Profile updated.");
     toast.success("Profile updated.", { id: toastId });
-    setSaving(false);
+    } catch (error) {
+      setStatus(error.message || "Unable to update doctor profile.");
+      toast.error(error.message || "Unable to update profile.", { id: toastId });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -102,6 +103,7 @@ export default function Profile() {
             </p>
           ) : null}
           {!doctor && !status ? <p>Loading profile...</p> : null}
+          {!doctor && status && <button type="button" className="outline-button compact-button" onClick={() => setVersion((value) => value + 1)}>Retry</button>}
           {doctor ? (
             <form className="doctor-profile-card items-start gap-8" onSubmit={saveProfile}>
               <div className="profile-upload-card glass-card w-full max-w-[320px]">

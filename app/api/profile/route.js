@@ -3,18 +3,8 @@ import { patientProfileFields, pickFields } from "@/lib/response-fields";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import { verifyToken } from "@/lib/auth";
-import { cleanObject, jsonError, normalizeText, readJson } from "@/lib/api";
-
-const profileFields = [
-  "name",
-  "phone",
-  "gender",
-  "bloodGroup",
-  "dob",
-  "address",
-  "medicalHistory",
-  "image",
-];
+import { jsonError, readJson } from "@/lib/api";
+import { InputError, patientProfileRules, validatedFields } from "@/lib/validation";
 
 
 export async function GET(req) {
@@ -52,14 +42,10 @@ export async function PATCH(req) {
       return jsonError("Invalid request body");
     }
 
-    const updates = cleanObject(body, profileFields);
-
-    if (updates.name !== undefined && !normalizeText(updates.name)) {
-      return jsonError("Name is required");
-    }
+    const updates = validatedFields(body, patientProfileRules);
 
     await connectDB();
-    const user = await User.findByIdAndUpdate(patient.id, updates, {
+    const user = await User.findByIdAndUpdate(patient.id, { $set: updates }, {
       new: true,
       runValidators: true,
     });
@@ -72,7 +58,8 @@ export async function PATCH(req) {
       message: "Profile updated",
       profile: pickFields(user, patientProfileFields),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof InputError) return jsonError(error.message);
     return jsonError("Unable to update profile", 500);
   }
 }

@@ -3,6 +3,7 @@ import { limitAuth } from "@/lib/auth-store";
 import { createAdminToken, revokeAdminCookie } from "@/lib/admin-auth";
 import { clearAuthCookie, getAuthSecret, setAuthCookie } from "@/lib/auth";
 import { jsonError, normalizeEmail, normalizeText, readJson } from "@/lib/api";
+import { credentialRules, validatedFields } from "@/lib/validation";
 
 export async function POST(req) {
   const body = await readJson(req);
@@ -11,12 +12,18 @@ export async function POST(req) {
     return jsonError("Invalid request body");
   }
 
-  const email = normalizeEmail(body.email);
+  let input;
+  try {
+    input = validatedFields(body, credentialRules);
+  } catch {
+    return jsonError("Invalid credentials format");
+  }
+  const email = normalizeEmail(input.email);
 
   const limited = await limitAuth("login", "admin", email);
 
   if (limited) return limited;
-  const password = normalizeText(body.password);
+  const password = normalizeText(input.password);
 
   const ADMIN_EMAIL = normalizeEmail(process.env.ADMIN_EMAIL);
   const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;

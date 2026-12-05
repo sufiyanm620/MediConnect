@@ -6,25 +6,29 @@ import { isValidEmail, jsonError, normalizeEmail, normalizeText, readJson } from
 import { connectDB } from "@/lib/mongodb";
 import { accountFields, pickFields } from "@/lib/response-fields";
 import User from "@/models/User";
+import { accountName, credentialRules, InputError, newPassword, validatedFields } from "@/lib/validation";
 
 export async function registerPatient(req, message) {
   try {
     const body = await readJson(req);
     if (!body) return jsonError("Invalid request body");
-    const name = normalizeText(body.name);
-    const email = normalizeEmail(body.email);
+    const input = validatedFields(body, { ...credentialRules, name: accountName });
+    const name = normalizeText(input.name);
+    const email = normalizeEmail(input.email);
     const limited = await limitAuth("signup", "patient", email);
     if (limited) return limited;
-    const password = normalizeText(body.password);
+    const password = normalizeText(input.password);
     if (!name || !email || !password) return jsonError("All fields are required");
     if (!isValidEmail(email)) return jsonError("Valid email is required");
     if (password.length < 6) return jsonError("Password must be at least 6 characters");
+    newPassword(password, "password");
 
     await connectDB();
     if (await User.exists({ email })) return jsonError("User already exists", 409);
     await User.create({ name, email, password: await bcrypt.hash(password, 10) });
     return NextResponse.json({ message }, { status: 201 });
   } catch (error) {
+    if (error instanceof InputError) return jsonError(error.message);
     if (error?.code === 11000) return jsonError("User already exists", 409);
     return jsonError("Signup failed", 500);
   }
@@ -34,10 +38,11 @@ export async function loginPatient(req, legacy = false) {
   try {
     const body = await readJson(req);
     if (!body) return jsonError("Invalid request body");
-    const email = normalizeEmail(body.email);
+    const input = validatedFields(body, credentialRules);
+    const email = normalizeEmail(input.email);
     const limited = await limitAuth("login", "patient", email);
     if (limited) return limited;
-    const password = normalizeText(body.password);
+    const password = normalizeText(input.password);
     if (!email || !password) return jsonError("Email and password are required");
     if (!isValidEmail(email)) return jsonError("Valid email is required");
 
@@ -50,7 +55,8 @@ export async function loginPatient(req, legacy = false) {
       ...(legacy && { email: user.email, name: user.name }) });
     setAuthCookie(response, "patientToken", createToken(user));
     return response;
-  } catch {
+  } catch (error) {
+    if (error instanceof InputError) return jsonError(error.message);
     console.warn("[auth] patient_login_failed");
     return jsonError("Unable to sign in", 500);
   }

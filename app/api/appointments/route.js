@@ -18,6 +18,7 @@ import { appointmentPage, dashboardAppointments, doctorPatientPage, historyStatu
 import { PageInputError, readPage } from "@/lib/pagination";
 import { canMoveStatus } from "@/lib/appointment-transitions";
 import { currentClinicClock, heldTimes, isActiveBookingStatus, isDuplicateBookingSlotError, reserveAppointment } from "@/services/booking";
+import { appointmentUpdateRules, bookingRules, InputError, textLimit, validatedFields } from "@/lib/validation";
 import {
   appointmentStatuses,
   jsonError,
@@ -183,13 +184,14 @@ export async function POST(req) {
       return jsonError("Invalid request body");
     }
 
-    const doctorName = normalizeText(body.doctor);
-    const doctorId = normalizeText(body.doctorId);
-    const name = normalizeText(body.name) || patient.name;
-    const email = normalizeEmail(body.email) || patient.email;
-    const date = normalizeText(body.appointmentDate || body.date);
-    const time = normalizeSlotTime(body.appointmentTime || body.time);
-    const symptoms = normalizeText(body.notes || body.symptoms);
+    const input = validatedFields(body, bookingRules);
+    const doctorName = input.doctor;
+    const doctorId = input.doctorId;
+    const name = input.name || patient.name;
+    const email = normalizeEmail(input.email) || patient.email;
+    const date = input.appointmentDate || input.date;
+    const time = normalizeSlotTime(input.appointmentTime || input.time);
+    const symptoms = input.notes || input.symptoms;
 
     if (!doctorName || !name || !email || !date || !symptoms) {
       return jsonError("All appointment fields are required");
@@ -228,6 +230,7 @@ export async function POST(req) {
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof InputError) return jsonError(error.message);
     if (error instanceof DoctorOperationError) return jsonError(error.message, error.status);
     if (isDuplicateBookingSlotError(error)) {
       return jsonError("This appointment slot is already booked", 409);
@@ -252,11 +255,7 @@ export async function PATCH(req) {
       return jsonError("Invalid request body");
     }
 
-    const id = normalizeText(body.id);
-    const status = normalizeText(body.status);
-    const expectedStatus = body.expectedStatus === undefined ? undefined : normalizeText(body.expectedStatus);
-    const rating = Number(body.rating);
-    const review = normalizeText(body.review);
+    const { id, status, expectedStatus, rating, review = "" } = validatedFields(body, appointmentUpdateRules);
 
     if (!id) {
       return jsonError("Appointment id is required");
@@ -266,11 +265,14 @@ export async function PATCH(req) {
       return jsonError("Invalid appointment id");
     }
 
-    if (status && !appointmentStatuses.has(status)) {
+    if (status !== undefined && !appointmentStatuses.has(status)) {
       return jsonError("Invalid appointment status");
     }
     if (expectedStatus !== undefined && !appointmentStatuses.has(expectedStatus)) {
       return jsonError("Invalid expected appointment status");
+    }
+    if ((rating !== undefined || Object.hasOwn(body, "review")) && (actor !== "patient" || status !== undefined || rating === undefined)) {
+      return jsonError("A patient rating is required for a review");
     }
 
     await connectDB();
@@ -291,7 +293,7 @@ export async function PATCH(req) {
 
       const updated = await Appointment.findOneAndUpdate(
         { ...filter, status: "completed" },
-        { $set: { rating: Math.min(5, Math.max(1, rating)), review } },
+        { $set: { rating, review } },
         { new: true, runValidators: true }
       ).lean();
       if (!updated) return jsonError("Appointment changed. Refresh and try again.", 409);
@@ -346,6 +348,7 @@ export async function PATCH(req) {
       appointment: pickFields(updated, appointmentFields[actor]),
     });
   } catch (error) {
+    if (error instanceof InputError) return jsonError(error.message);
     if (error instanceof DoctorOperationError) return jsonError(error.message, error.status);
     if (isDuplicateBookingSlotError(error)) {
       return jsonError("This appointment slot is already booked", 409);
@@ -371,7 +374,7 @@ export async function DELETE(req) {
       return jsonError("Invalid request body");
     }
 
-    const id = normalizeText(body.id);
+    const { id } = validatedFields(body, { id: textLimit(24) });
 
     if (!id || !mongoose.Types.ObjectId.isValid(id)) {
       return jsonError("Valid appointment id is required");
@@ -392,7 +395,8 @@ export async function DELETE(req) {
     if (!result.modifiedCount) return jsonError("Appointment changed. Refresh and try again.", 409);
 
     return NextResponse.json({ message: "Appointment archived" });
-  } catch {
+  } catch (error) {
+    if (error instanceof InputError) return jsonError(error.message);
     return jsonError("Unable to delete appointment", 500);
   }
 }

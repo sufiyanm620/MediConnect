@@ -9,6 +9,8 @@ import { availabilityOptions, changeDoctorState, DoctorOperationError } from "@/
 import { listDoctors, directorySpecialties } from "@/services/doctor-directory";
 import { PageInputError } from "@/lib/pagination";
 import Doctor from "@/models/Doctor";
+import { doctorProfileUpdates } from "@/lib/doctor-profile";
+import { credentialRules, InputError, newPassword, numericRange, textLimit, validatedFields } from "@/lib/validation";
 import {
   jsonError,
   isValidEmail,
@@ -80,7 +82,11 @@ export async function POST(req) {
       return jsonError("Invalid request body");
     }
 
-    const doctor = normalizeDoctorInput(body);
+    const input = { ...doctorProfileUpdates(body, true), ...validatedFields(body, {
+      ...credentialRules, slug: textLimit(120), rating: numericRange(0, 5),
+      addressLine1: textLimit(200), addressLine2: textLimit(200),
+    }) };
+    const doctor = normalizeDoctorInput(input);
     if (!availabilityOptions.has(doctor.availability)) return jsonError("Invalid availability");
     if (!generateTimeSlots(body.availabilityTimings).length) return jsonError("Invalid availability timings");
 
@@ -102,6 +108,7 @@ export async function POST(req) {
     if (doctor.password.length < 6) {
       return jsonError("Password must be at least 6 characters");
     }
+    newPassword(doctor.password, "password");
 
     await connectDB();
 
@@ -120,6 +127,7 @@ export async function POST(req) {
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof InputError) return jsonError(error.message);
     if (error?.code === 11000) {
       return jsonError("Doctor already exists", 409);
     }
@@ -141,8 +149,7 @@ export async function PATCH(req) {
       return jsonError("Invalid request body");
     }
 
-    const id = normalizeText(body.id);
-    const availability = normalizeText(body.availability);
+    const { id, availability } = validatedFields(body, { id: textLimit(24), availability: textLimit(20) });
 
     if (!id || !mongoose.Types.ObjectId.isValid(id)) {
       return jsonError("Valid doctor id is required");
@@ -154,6 +161,7 @@ export async function PATCH(req) {
 
     return NextResponse.json({ message: "Doctor updated", doctor: doctorResponse(doctor, "admin") });
   } catch (error) {
+    if (error instanceof InputError) return jsonError(error.message);
     if (error instanceof DoctorOperationError) return jsonError(error.message, error.status);
     return jsonError("Unable to update doctor", 500);
   }

@@ -898,3 +898,29 @@ test("bounded pages are stable and dashboard totals cover every matching appoint
     await client.close();
   }
 });
+
+test("mutation validation rejects unsafe shapes without changing protected fields", async () => {
+  const email = "validation-patient@example.test";
+  const account = { ...patient, email };
+  const signup = await read(await request("/api/auth/signup", { method: "POST", body: account }), 201);
+  assert.equal(signup.message, "User created successfully");
+  await read(await request("/api/users", { method: "POST", body: account }), 409);
+  const cookie = await signIn("/api/auth/login", account, "patientToken");
+  for (const body of [[], { name: { $ne: null } }, { dob: "2000-02-31" }, { bloodGroup: "invented" },
+    { medicalHistory: "x".repeat(70 * 1024) }]) {
+    const response = await request("/api/profile", { method: "PATCH", cookie, body });
+    assert.match(response.headers.get("cache-control"), /private, no-store/);
+    assert.deepEqual(Object.keys(await read(response, 400)), ["error"]);
+  }
+  const update = await read(await request("/api/profile", { method: "PATCH", cookie, body: { phone: "5550100", email: "other@example.test", role: "admin" } }), 200);
+  assert.equal(update.profile.email, email);
+  assert.equal(update.profile.phone, "5550100");
+  assert.ok(!("role" in update.profile));
+  const id = String(new ObjectId());
+  for (const body of [{ id, rating: 6 }, { id, rating: { $ne: null } }, { id, status: ["cancelled"] }]) {
+    await read(await request("/api/appointments?scope=patient", { method: "PATCH", cookie, body }), 400);
+  }
+  for (const path of ["/api/auth/login", "/api/doctors/login", "/api/admin/login"]) {
+    await read(await request(path, { method: "POST", body: { email: { $ne: null }, password: "synthetic" } }), 400);
+  }
+});

@@ -6,6 +6,8 @@ import { connectDB } from "@/lib/mongodb";
 import { generateTimeSlots } from "@/lib/appointment-slots";
 import Doctor from "@/models/Doctor";
 import { createRoleToken, setAuthCookie } from "@/lib/auth";
+import { doctorProfileUpdates } from "@/lib/doctor-profile";
+import { credentialRules, InputError, newPassword, validatedFields } from "@/lib/validation";
 import {
   isValidEmail,
   jsonError,
@@ -39,11 +41,12 @@ async function makeUniqueSlug(name) {
 
 export async function POST(req) {
   try {
-    const body = await readJson(req);
+    const raw = await readJson(req);
 
-    if (!body) {
+    if (!raw) {
       return jsonError("Invalid request body");
     }
+    const body = { ...doctorProfileUpdates(raw), ...validatedFields(raw, credentialRules) };
 
     const name = normalizeText(body.name);
     const email = normalizeEmail(body.email);
@@ -65,6 +68,7 @@ export async function POST(req) {
     if (password.length < 6) {
       return jsonError("Password must be at least 6 characters");
     }
+    newPassword(password, "password");
 
     await connectDB();
 
@@ -109,6 +113,7 @@ export async function POST(req) {
 
     return response;
   } catch (error) {
+    if (error instanceof InputError) return jsonError(error.message);
     if (error?.code === 11000) {
       return jsonError("Doctor already exists", 409);
     }

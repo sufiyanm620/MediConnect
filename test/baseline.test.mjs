@@ -9,6 +9,20 @@ import { createAuthLimiter } from "../lib/auth-rate-limit.js";
 import { clearLegacyAuthStorage } from "../lib/browser-session.js";
 import { canBookDoctor, doctorState, verificationLabel } from "../lib/doctor-state.js";
 import { canMoveStatus } from "../lib/appointment-transitions.js";
+import { readJsonObject } from "../lib/request-body.js";
+import { appointmentUpdateRules, patientProfileRules, validatedFields } from "../lib/validation.js";
+
+test("JSON input is bounded and validators accept only typed allowlisted fields", async () => {
+  const input = (body) => new Request("http://localhost", { method: "POST", body });
+  assert.deepEqual(await readJsonObject(input('{"name":"Example"}')), { name: "Example" });
+  for (const payload of ["[1]", "true", "null", "{", JSON.stringify({ text: "x".repeat(65536) })]) {
+    assert.equal(await readJsonObject(input(payload)), null);
+  }
+  assert.deepEqual(validatedFields({ name: " Example ", role: "admin" }, patientProfileRules), { name: "Example" });
+  assert.throws(() => validatedFields({ dob: "2000-02-30" }, patientProfileRules), /Invalid dob/);
+  assert.throws(() => validatedFields({ name: { $ne: null } }, patientProfileRules), /Invalid name/);
+  assert.throws(() => validatedFields({ rating: 5.5 }, appointmentUpdateRules), /Invalid rating/);
+});
 
 test("appointment transition policy keeps patient and doctor powers distinct", () => {
   for (const next of ["approved", "rejected", "completed"]) assert.equal(canMoveStatus("pending", next, "patient"), false);
