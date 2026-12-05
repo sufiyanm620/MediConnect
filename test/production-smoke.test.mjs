@@ -423,7 +423,7 @@ test("MongoDB serializes identical bookings and competing status transitions", a
   const profile = await read(await request("/api/doctors/smoke-doctor"), 200);
   const date = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
   const slot = `${profile._id}:${date}:09:00 AM`;
-  const appointment = { doctor: doctor.name, doctorId: profile._id, date, time: "09:00 AM", symptoms: "Synthetic race test" };
+  const appointment = { doctor: doctor.name, doctorId: profile._id, date, time: "09:00 AM", symptoms: "Synthetic race test", fees: "$0.01" };
   const book = () => request("/api/appointments?scope=patient", {
     method: "POST", cookie: patientCookie, body: appointment,
   });
@@ -441,6 +441,7 @@ test("MongoDB serializes identical bookings and competing status transitions", a
     const pending = await collection.findOne({ bookingSlotKey: slot });
     assert.equal(String(pending._id), id);
     assert.equal(pending.status, "pending");
+    assert.equal(pending.fees, profile.fees);
 
     const competing = await Promise.all([
       transition(id, "approved", "pending"),
@@ -469,6 +470,39 @@ test("MongoDB serializes identical bookings and competing status transitions", a
     const history = await read(await request("/api/appointments?scope=patient", { cookie: patientCookie }), 200);
     assert.equal(history.find((row) => row._id === final.id)?.status, "cancelled");
   } finally {
+    await client.close();
+  }
+});
+
+test("booking rejects invalid calendar dates, elapsed slots, and malformed schedules", async () => {
+  const patientCookie = await signIn("/api/users", patient, "patientToken", "PUT");
+  const adminCookie = await signIn("/api/admin/login", admin, "adminToken");
+  const profile = await read(await request("/api/doctors/smoke-doctor"), 200);
+  const client = new MongoClient(databaseUri, { directConnection: true });
+  const change = (availabilityTimings) => request(`/api/doctors/${profile._id}`, {
+    method: "PATCH", cookie: adminCookie, body: { availabilityTimings },
+  });
+  const book = (date, time) => request("/api/appointments?scope=patient", {
+    method: "POST", cookie: patientCookie,
+    body: { doctor: doctor.name, doctorId: profile._id, date, time, symptoms: "Synthetic validation" },
+  });
+  try {
+    const availability = await read(await request(`/api/appointments?scope=patient&slotDoctor=${profile._id}`, {
+      cookie: patientCookie,
+    }), 200);
+    const future = new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10);
+    await read(await book("2099-02-31", "09:00 AM"), 400);
+    await read(await book("2000-01-01", "09:00 AM"), 400);
+    await read(await book(future, "09:65 AM"), 400);
+    await read(await change("25:00 - 27:00"), 400);
+    await read(await change("00:00 - 23:59"), 200);
+    await read(await book(availability.clinicDate, "12:00 AM"), 400);
+    await client.db().collection("doctors").updateOne({ slug: "smoke-doctor" }, { $set: { availabilityTimings: "legacy-invalid" } });
+    await read(await book(future, "09:00 AM"), 409);
+  } finally {
+    await client.db().collection("doctors").updateOne(
+      { slug: "smoke-doctor" }, { $set: { availabilityTimings: profile.availabilityTimings } }
+    );
     await client.close();
   }
 });

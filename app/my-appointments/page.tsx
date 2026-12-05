@@ -26,7 +26,7 @@ interface Appointment {
 const tabs = [
   { id: "upcoming", label: "Upcoming" },
   { id: "completed", label: "Completed" },
-  { id: "cancelled", label: "Cancelled" },
+  { id: "cancelled", label: "Cancelled / Rejected" },
 ];
 
 export default function MyAppointments() {
@@ -56,7 +56,7 @@ export default function MyAppointments() {
     () =>
       appointments.filter((appointment) => {
         if (activeTab === "completed") return appointment.status === "completed";
-        if (activeTab === "cancelled") return appointment.status === "cancelled";
+        if (activeTab === "cancelled") return ["cancelled", "rejected"].includes(appointment.status);
         return !["completed", "cancelled", "rejected"].includes(appointment.status);
       }),
     [activeTab, appointments]

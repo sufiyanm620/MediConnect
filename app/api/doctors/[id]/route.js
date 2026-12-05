@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ownDoctorFields, pickFields, publicDoctorFields } from "@/lib/response-fields";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
+import { generateTimeSlots } from "@/lib/appointment-slots";
 import Doctor from "@/models/Doctor";
 import Appointment from "@/models/Appointment";
 import { verifyAdminRequest } from "@/lib/admin-auth";
@@ -67,6 +68,9 @@ export async function PATCH(req, { params }) {
     }
 
     const updates = cleanObject(body, editableFields);
+    if (updates.availabilityTimings !== undefined && !generateTimeSlots(updates.availabilityTimings).length) {
+      return jsonError("Invalid availability timings");
+    }
 
     if (updates.name !== undefined && !normalizeText(updates.name)) {
       return jsonError("Name is required");

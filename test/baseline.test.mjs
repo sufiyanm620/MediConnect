@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { generateTimeSlots, isPastDate } from "../lib/appointment-slots.js";
+import { clinicClock, generateTimeSlots, isCalendarDate, isElapsedSlot, isPastDate, normalizeSlotTime } from "../lib/appointment-slots.js";
+import { summarizeBilling } from "../lib/appointment-billing.js";
 import { getLoginDestination, getPageRole } from "../lib/role-routing.js";
 import { createAuthLimiter } from "../lib/auth-rate-limit.js";
 import { clearLegacyAuthStorage } from "../lib/browser-session.js";
@@ -25,6 +26,30 @@ test("slot labels cross noon correctly and exclude the closing time", () => {
 test("past-date helper distinguishes past and future days", () => {
   assert.equal(isPastDate("2000-01-01"), true);
   assert.equal(isPastDate("2099-01-01"), false);
+});
+
+test("booking validates dates, schedules, canonical times, and the clinic clock", () => {
+  assert.equal(isCalendarDate("2028-02-29"), true);
+  assert.equal(isCalendarDate("2027-02-29"), false);
+  assert.equal(isCalendarDate("2028-04-31"), false);
+  assert.deepEqual(generateTimeSlots("09:00 AM - 09:15 AM"), []);
+  assert.deepEqual(generateTimeSlots("13:00 AM - 17:00"), []);
+  assert.deepEqual(generateTimeSlots("09:00 - 08:00"), []);
+  assert.equal(normalizeSlotTime("13:00"), "01:00 PM");
+  assert.equal(normalizeSlotTime("9:60 AM"), null);
+  const clock = clinicClock(new Date("2027-01-01T20:30:00Z"));
+  assert.deepEqual(clock, { date: "2027-01-02", minutes: 120 });
+  assert.equal(isElapsedSlot("2027-01-02", "02:00 AM", clock), true);
+  assert.equal(isElapsedSlot("2027-01-02", "02:30 AM", clock), false);
+});
+
+test("completed fee snapshots distinguish billed from confirmed collection", () => {
+  assert.deepEqual(summarizeBilling([
+    { status: "completed", fees: "$50", paymentStatus: "unpaid" },
+    { status: "completed", fees: "$25.50", paymentStatus: "paid" },
+    { status: "pending", fees: "$100", paymentStatus: "paid" },
+    { status: "completed", fees: "INR 250", paymentStatus: "unpaid" },
+  ]), { billed: "$75.5 / INR 250", collected: "$25.5" });
 });
 
 test("the installed Sharp binary can decode and resize a project image", async () => {

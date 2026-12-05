@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
+import { generateTimeSlots } from "@/lib/appointment-slots";
 import { verifyRoleRequest } from "@/lib/auth";
 import Doctor from "@/models/Doctor";
 import { cleanObject, jsonError, readJson } from "@/lib/api";
@@ -49,6 +50,7 @@ export async function PATCH(req) {
     if (!body) {
       return jsonError("Invalid request body");
     }
+    if (!generateTimeSlots(body.availabilityTimings).length) return jsonError("Invalid availability timings");
 
     await connectDB();
 

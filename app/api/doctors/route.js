@@ -3,6 +3,7 @@ import { pickFields, publicDoctorFields } from "@/lib/response-fields";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
+import { generateTimeSlots } from "@/lib/appointment-slots";
 import { verifyAdminRequest } from "@/lib/admin-auth";
 import Doctor from "@/models/Doctor";
 import {
@@ -78,6 +79,7 @@ export async function POST(req) {
     }
 
     const doctor = normalizeDoctorInput(body);
+    if (!generateTimeSlots(body.availabilityTimings).length) return jsonError("Invalid availability timings");
 
     if (
       !doctor.name ||

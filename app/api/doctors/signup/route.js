@@ -3,6 +3,7 @@ import { accountFields, pickFields } from "@/lib/response-fields";
 import { limitAuth } from "@/lib/auth-rate-limit";
 import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
+import { generateTimeSlots } from "@/lib/appointment-slots";
 import Doctor from "@/models/Doctor";
 import { createRoleToken, setAuthCookie } from "@/lib/auth";
 import {
@@ -50,6 +51,7 @@ export async function POST(req) {
     if (limited) return limited;
     const password = typeof body.password === "string" ? body.password : "";
     const specialization = normalizeText(body.specialization);
+    if (!generateTimeSlots(body.availabilityTimings).length) return jsonError("Invalid availability timings");
     const fees = normalizeText(body.fees) || "$50";
 
     if (!name || !email || !password || !specialization) {

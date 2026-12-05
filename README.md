@@ -82,6 +82,18 @@ from installation, builds, and tests.
 
 ## Legacy appointment ownership
 
+Booking uses the clinic's wall-clock date and half-hour schedule. Set
+`CLINIC_TIMEZONE` to an IANA timezone to override `Asia/Kolkata`. An unconfigured
+schedule uses 09:00–17:00, while a malformed schedule blocks new bookings.
+Fees are copied from the doctor's record at booking time. The dashboard counts
+completed fees as billed, and only completed visits marked paid as collected.
+
+Status changes include the status last displayed by the caller. MongoDB checks
+that status in the same write that changes the status and slot key. Older
+clients can omit the field and use the server's initial snapshot. Admin
+appointment removal archives the record. An active archived visit is cancelled
+and remains in patient history.
+
 Patient access requires the matching immutable `patientId` or an unambiguous
 legacy `userId`. Doctor access requires the matching `doctorId`. Email matches
 and conflicting patient IDs do not grant access. Admin list access is retained.

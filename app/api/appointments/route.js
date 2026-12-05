@@ -4,11 +4,11 @@ import { connectDB } from "@/lib/mongodb";
 import Appointment from "@/models/Appointment";
 import Doctor from "@/models/Doctor";
 import User from "@/models/User";
-import { generateTimeSlots, isPastDate } from "@/lib/appointment-slots";
+import { clinicClock, generateTimeSlots, isCalendarDate, isElapsedSlot, isPastDate, normalizeSlotTime } from "@/lib/appointment-slots";
 import { verifyAdminRequest } from "@/lib/admin-auth";
 import { verifyRoleRequest, verifyToken } from "@/lib/auth";
 import { roles } from "@/lib/role-routing";
-import { activeBookingStatuses, buildBookingSlotKey, hasSlotKeyIndex } from "@/lib/booking-slot";
+import { activeBookingStatuses, buildBookingSlotKey, canonicalBookingSlot, hasSlotKeyIndex } from "@/lib/booking-slot";
 import { appointmentFields, pickFields } from "@/lib/response-fields";
 import { doctorOwnershipFilter, patientOwnershipFilter } from "@/lib/appointment-ownership";
 import {
@@ -62,6 +62,21 @@ async function accountExists(actor, session) {
 
 function isActiveBookingStatus(status) {
   return activeBookingStatuses.includes(status);
+}
+
+function currentClinicClock() {
+  return clinicClock(new Date(), process.env.CLINIC_TIMEZONE || undefined);
+}
+
+async function heldTimes(doctorId, date, exceptId) {
+  const rows = await Appointment.find({
+    doctorId,
+    status: { $in: activeBookingStatuses },
+    $or: [{ appointmentDate: date }, { date }],
+    ...(exceptId && { _id: { $ne: exceptId } }),
+  }).select("appointmentTime time").lean();
+  return [...new Set(rows.flatMap((row) => [row.appointmentTime, row.time])
+    .map(normalizeSlotTime).filter(Boolean))];
 }
 
 function isDuplicateBookingSlotError(error) {
@@ -125,23 +140,28 @@ export async function GET(req) {
     if (!(await accountExists(actor, session))) return jsonError("Authentication required", 401);
 
     if (slotDoctor || slotDate) {
-      if (!slotDoctor || !/^\d{4}-\d{2}-\d{2}$/.test(slotDate)) {
+      const clock = currentClinicClock();
+      const date = slotDate || clock.date;
+      if (!slotDoctor || !isCalendarDate(date) || isPastDate(date, clock)) {
         return jsonError("Invalid slot date");
       }
 
-      const doctorFilter = mongoose.Types.ObjectId.isValid(slotDoctor)
-        ? { doctorId: slotDoctor }
-        : { doctor: slotDoctor };
-      const booked = await Appointment.find({
-        ...doctorFilter,
-        status: { $in: activeBookingStatuses },
-        $and: [{ $or: [{ appointmentDate: slotDate }, { date: slotDate }] }],
-      })
-        .select("appointmentTime time status")
-        .lean();
+      const doctor = await Doctor.findOne(mongoose.Types.ObjectId.isValid(slotDoctor)
+        ? { _id: slotDoctor }
+        : { name: slotDoctor }).select("availability availabilityTimings").lean();
+      if (!doctor) return jsonError("Doctor not found", 404);
+      if (doctor.availability && doctor.availability !== "Available") {
+        return jsonError("Doctor is not available for booking", 409);
+      }
+      const slots = generateTimeSlots(doctor.availabilityTimings);
+      if (!slots.length) return jsonError("Doctor's schedule is unavailable for booking", 409);
 
       return NextResponse.json({
-        bookedSlots: booked.map((item) => item.appointmentTime || item.time),
+        date,
+        clinicDate: clock.date,
+        slots,
+        elapsedSlots: slots.filter((time) => isElapsedSlot(date, time, clock)),
+        bookedSlots: await heldTimes(doctor._id.toString(), date),
       });
     }
 
@@ -152,7 +172,8 @@ export async function GET(req) {
     const fields = appointmentFields[actor];
     const appointments = await Appointment.find(query).select(fields.join(" ")).sort({ createdAt: -1 }).lean();
 
-    return NextResponse.json(appointments.map((appointment) => pickFields(appointment, fields)));
+    return NextResponse.json(appointments.map((appointment) => pickFields(appointment, fields)),
+      actor === "doctor" ? { headers: { "X-Clinic-Date": currentClinicClock().date } } : undefined);
   } catch {
     return jsonError("Unable to fetch appointments", 500);
   }
@@ -181,20 +202,18 @@ export async function POST(req) {
     const name = normalizeText(body.name) || patient.name;
     const email = normalizeEmail(body.email) || patient.email;
     const date = normalizeText(body.appointmentDate || body.date);
-    const time = normalizeText(body.appointmentTime || body.time);
+    const time = normalizeSlotTime(body.appointmentTime || body.time);
     const symptoms = normalizeText(body.notes || body.symptoms);
 
-    if (!doctorName || !name || !email || !date || !time || !symptoms) {
+    if (!doctorName || !name || !email || !date || !symptoms) {
       return jsonError("All appointment fields are required");
     }
 
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      return jsonError("Appointment date must use YYYY-MM-DD format");
+    if (!time) return jsonError("Invalid appointment time");
+    if (!isCalendarDate(date)) {
+      return jsonError("Use a valid appointment date in YYYY-MM-DD format");
     }
-
-    if (isPastDate(date)) {
-      return jsonError("Cannot book appointments in the past");
-    }
+    if (isElapsedSlot(date, time, currentClinicClock())) return jsonError("This appointment slot has elapsed", 400);
 
     if (!mongoose.Types.ObjectId.isValid(doctorId)) {
       return jsonError("Valid doctor id is required");
@@ -225,28 +244,22 @@ export async function POST(req) {
       return jsonError("Doctor is not available for booking", 409);
     }
 
+    const fees = normalizeText(doctor.fees);
+    if (!fees) return jsonError("Doctor's consultation fee is unavailable", 409);
     const allowedSlots = generateTimeSlots(doctor.availabilityTimings);
-
+    if (!allowedSlots.length) return jsonError("Doctor's schedule is unavailable for booking", 409);
     if (!allowedSlots.includes(time)) {
       return jsonError("Invalid appointment time slot");
     }
 
     if (!(await slotsReady())) return jsonError("Appointment booking is temporarily unavailable", 503);
 
-    const duplicate = await Appointment.findOne({
-      status: { $in: activeBookingStatuses },
-      doctorId: doctor._id.toString(),
-      $and: [
-        { $or: [{ appointmentDate: date }, { date }] },
-        { $or: [{ appointmentTime: time }, { time }] },
-      ],
-    }).lean();
-
-    if (duplicate) {
+    const doctorIdString = doctor._id.toString();
+    if ((await heldTimes(doctorIdString, date)).includes(time)) {
       return jsonError("This appointment slot is already booked", 409);
     }
+    if (isElapsedSlot(date, time, currentClinicClock())) return jsonError("This appointment slot has elapsed", 400);
 
-    const doctorIdString = doctor._id.toString();
     const appointment = await Appointment.create({
       patientId: patient.id,
       userId: patient.id,
@@ -262,7 +275,7 @@ export async function POST(req) {
       appointmentDate: date,
       appointmentTime: time,
       bookingSlotKey: buildBookingSlotKey(doctorIdString, date, time),
-      fees: normalizeText(body.fees) || doctor.fees || "$50",
+      fees,
       notes: symptoms,
       symptoms,
       status: "pending",
@@ -362,11 +375,13 @@ export async function PATCH(req) {
     const update = { $set: { status } };
     if (isActiveBookingStatus(status)) {
       if (!(await slotsReady())) return jsonError("Appointment booking is temporarily unavailable", 503);
-      update.$set.bookingSlotKey = buildBookingSlotKey(
-        currentAppointment.doctorId,
-        currentAppointment.appointmentDate || currentAppointment.date,
-        currentAppointment.appointmentTime || currentAppointment.time
-      );
+      const slot = canonicalBookingSlot(currentAppointment);
+      if (!slot) return jsonError("Appointment slot needs reconciliation", 409);
+      if (currentAppointment.bookingSlotKey !== slot.key &&
+          (await heldTimes(slot.doctorId, slot.date, id)).includes(slot.time)) {
+        return jsonError("This appointment slot is already booked", 409);
+      }
+      update.$set.bookingSlotKey = slot.key;
     } else {
       update.$unset = { bookingSlotKey: "" };
     }

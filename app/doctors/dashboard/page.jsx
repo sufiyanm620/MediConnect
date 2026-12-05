@@ -4,15 +4,20 @@ import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
+import { summarizeBilling } from "@/lib/appointment-billing";
 
 export default function Dashboard() {
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
+  const [clinicDate, setClinicDate] = useState("");
 
   useEffect(() => {
     fetch("/api/appointments?scope=doctor")
-      .then((res) => res.json())
+      .then((res) => {
+        setClinicDate(res.headers.get("X-Clinic-Date") || "");
+        return res.json();
+      })
       .then((data) => {
         if (Array.isArray(data)) {
           setAppointments(data);
@@ -25,13 +30,8 @@ export default function Dashboard() {
   }, []);
 
   const metrics = useMemo(() => {
-    const today = new Date().toISOString().slice(0, 10);
-    const currency = appointments.find((item) => item.fees)?.fees?.replace(/[\d\s.,]/g, "") || "$";
-    const earningsTotal = appointments
-      .filter((item) => item.status === "completed")
-      .reduce((total, item) => total + (Number(String(item.fees || "").replace(/[^\d.]/g, "")) || 0), 0);
     const todayAppointments = appointments.filter(
-      (item) => item.appointmentDate === today || item.date === today
+      (item) => (item.appointmentDate || item.date) === clinicDate
     );
     const pending = appointments.filter((item) => item.status === "pending");
     const patients = new Set(appointments.map((item) => item.email));
@@ -41,9 +41,9 @@ export default function Dashboard() {
       today: todayAppointments.length,
       pending: pending.length,
       patients: patients.size,
-      earnings: `${currency}${earningsTotal}`,
+      ...summarizeBilling(appointments),
     };
-  }, [appointments]);
+  }, [appointments, clinicDate]);
 
   const updateAppointment = async (id, nextStatus, expectedStatus) => {
     const toastId = toast.loading("Updating appointment...");
@@ -93,7 +93,7 @@ export default function Dashboard() {
             </article>
             <article className="metric-card">
               <span className="metric-icon">$</span>
-              <div><strong>{metrics.earnings}</strong><span>Earnings</span></div>
+              <div><strong>{metrics.billed}</strong><span>Billed · {metrics.collected} collected</span></div>
             </article>
           </div>
 
