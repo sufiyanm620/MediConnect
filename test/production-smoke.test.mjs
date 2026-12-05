@@ -195,6 +195,7 @@ test("patient, doctor and admin complete a synthetic appointment through the API
   ]) {
     const response = await request(path, { cookie });
     assert.equal(response.status, 200);
+    assert.match(response.headers.get("cache-control") || "", /private, no-store/);
     await response.body?.cancel();
   }
 
@@ -895,5 +896,45 @@ test("readiness distinguishes missing indexes, standalone MongoDB and database o
   const logs = JSON.stringify(events);
   for (const value of [p.email, doctor.email, testSecret, databaseUri, cookie, "Synthetic readiness visit"]) {
     assert.equal(logs.includes(value), false);
+  }
+});
+
+test("booking trusts the live slot index even when a non-slot model index cannot initialize", async () => {
+  const uri = new URL(databaseUri);
+  uri.pathname = "/mediconnect_smoke_model_init";
+  uri.search = "?directConnection=true";
+  const client = new MongoClient(uri.href);
+  let fixture;
+  try {
+    const db = client.db();
+    const appointments = db.collection("appointments");
+    await appointments.createIndex({ bookingSlotKey: 1 }, slotKeyIndex);
+    await appointments.createIndex({ status: 1, createdAt: -1 }, { sparse: true });
+    const { insertedId } = await db.collection("doctors").insertOne({
+      name: "Synthetic Index Doctor", slug: "synthetic-index-doctor", specialization: "General physician",
+      availability: "Available", fees: "INR 500",
+    });
+    const port = await freePort();
+    const base = `http://${host}:${port}`;
+    fixture = start(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", host, "--port", String(port)], {
+      ...serverEnvironment, MONGODB_URI: uri.href,
+    }, true);
+    await waitFor(fixture, "local model initialization fixture", async () => {
+      const response = await request("/api/health/live", { base });
+      await response.body?.cancel();
+      return response.ok;
+    });
+    const call = (path, options) => request(path, { ...options, base });
+    await read(await call("/api/users", { method: "POST", body: patient }), 201);
+    const cookie = await login(call, "/api/users", patient, "patientToken", "PUT");
+    const body = { doctor: "Synthetic Index Doctor", doctorId: String(insertedId), date: "2099-01-02",
+      time: "09:00 AM", symptoms: "Synthetic callback" };
+    await read(await call("/api/appointments?scope=patient", { method: "POST", cookie, body }), 201);
+    await read(await call("/api/appointments?scope=patient", { method: "POST", cookie, body }), 409);
+    assert.equal(await appointments.countDocuments({ doctorId: body.doctorId }), 1);
+    await waitFor(fixture, "sanitized index initialization event", () =>
+      fixture.output.includes('"event":"booking_model_init_failed"'));
+  } finally {
+    try { await stop(fixture); } finally { await client.close(); }
   }
 });

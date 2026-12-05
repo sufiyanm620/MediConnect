@@ -29,14 +29,18 @@ import {
   readJson,
 } from "@/lib/api";
 
+let modelInitReported = false;
+
 async function slotsReady() {
   try {
     await Appointment.init();
-    return await bookingWriteReady(Appointment.db.db);
   } catch {
-    operationEvent("booking_index_unavailable");
-    return false;
+    // Another instance can finish indexing even when this model's init rejects.
+    // Only the live, exact slot index and topology decide whether booking is safe.
+    if (!modelInitReported) operationEvent("booking_model_init_failed");
+    modelInitReported = true;
   }
+  return bookingWriteReady(Appointment.db.db);
 }
 
 function requestedRole(req) {

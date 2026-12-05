@@ -5,6 +5,10 @@ import { clearAuthCookie, isAllowedMutation, verifyCookieRole } from "@/lib/auth
 import { isActiveAdminSession } from "@/lib/admin-auth";
 import { getDoctorSessionState } from "@/lib/doctor-access";
 
+function privatePage() {
+  return NextResponse.next({ headers: { "Cache-Control": "private, no-store" } });
+}
+
 export async function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   if (pathname.startsWith("/api/")) {
@@ -20,8 +24,8 @@ export async function middleware(req: NextRequest) {
   const role = getPageRole(pathname);
   if (!role) return NextResponse.next();
   const session = verifyCookieRole(req, role);
-  if (session && role === "patient") return NextResponse.next();
-  if (session && role === "admin" && await isActiveAdminSession(session)) return NextResponse.next();
+  if (session && role === "patient") return privatePage();
+  if (session && role === "admin" && await isActiveAdminSession(session)) return privatePage();
   if (session && role === "doctor") {
     try {
       const doctor = await getDoctorSessionState(session);
@@ -32,7 +36,7 @@ export async function middleware(req: NextRequest) {
           response.headers.set("Cache-Control", "private, no-store");
           return response;
         }
-        return NextResponse.next();
+        return privatePage();
       }
     } catch {
       return new NextResponse("Unable to verify doctor session", {
