@@ -4,6 +4,13 @@ MediConnect is a Next.js appointment platform with patient, doctor, and admin
 workspaces. It uses React, MongoDB, Mongoose, Tailwind CSS, and role-based JWT
 sessions.
 
+The project implements doctor discovery, patient appointments, doctor
+workspaces, and admin operations. It does not implement an AI assistant,
+independent licence verification, or payment processing.
+
+- [Architecture, data, and endpoint guide](docs/architecture.md)
+- [Testing, CI, and synthetic performance](docs/verification.md)
+
 ## Local setup
 
 Use the Node.js version in `.nvmrc` and its bundled npm. With nvm installed:
@@ -37,7 +44,7 @@ npm audit
 npm audit --omit=dev
 npm run lint
 npm run typecheck
-npm test
+npm run test:coverage
 npm run build
 ```
 
@@ -45,15 +52,18 @@ npm run build
 generates Next.js route types before running TypeScript. The unit tests cover
 appointment slot formatting and the installed Sharp image processor.
 
-After building, run the HTTP smoke test with a local MongoDB 8.x `mongod`
-executable on your PATH (verified with 8.2.4):
+After building in a checkout without runtime dotenv files, use a local MongoDB
+8.x `mongod` executable on PATH for the disposable integration and browser
+suites:
 
 ```sh
 npm run test:smoke
+npm run test:browser:install
+npm run test:browser
 ```
 
-The smoke test starts its own single-member loopback replica set and production-mode Next.js
-processes on temporary ports. It uses synthetic accounts and only removes the
+The test runner starts its own single-member loopback replica set and production-mode
+Next.js on temporary ports. It uses synthetic accounts and only removes the
 temporary database directory it created. It checks public discovery, protected
 pages, login for each role, and appointment booking, approval, completion,
 review, and admin statistics. It also checks doctor lifecycle permissions and
