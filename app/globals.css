@@ -1891,6 +1891,19 @@ body::before {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .dashboard-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-main,
+  .appointment-table-scroll {
+    min-width: 0;
+  }
+
+  .appointment-table-scroll {
+    overscroll-behavior-inline: contain;
+  }
+
   .hero-card,
   .cta-banner,
   .ai-banner {
@@ -1918,8 +1931,35 @@ body::before {
     padding: 24px;
   }
 
-  .dashboard-layout {
-    grid-template-columns: 1fr;
+  .dashboard-topbar {
+    height: auto;
+    min-height: 86px;
+    padding: 12px 14px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .dashboard-brand {
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .dashboard-brand .brand {
+    font-size: 20px;
+  }
+
+  .dashboard-main {
+    padding-inline: 14px;
+  }
+
+  .appointment-table-scroll .round-action {
+    width: 44px;
+    height: 44px;
+  }
+
+  .appointment-table-scroll .compact-button {
+    min-height: 44px;
   }
 
   .dashboard-nav {
@@ -1934,4 +1974,10 @@ body::before {
     border-radius: 14px;
     font-size: 14px;
   }
+}
+
+.appointment-table-scroll:focus-visible,
+.appointment-table-scroll button:focus-visible {
+  outline: 2px solid #67e8f9;
+  outline-offset: -3px;
 }

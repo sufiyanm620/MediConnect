@@ -34,7 +34,7 @@ export default function Appointments() {
           <h1 className="mb-5 text-2xl font-bold">All Appointments</h1>
           {status ? <p className="form-status error mb-5">{status}</p> : null}
           <LoadError {...page} />
-          <div className="table-card">
+          <div className="table-card appointment-table-scroll" role="region" aria-label="Doctor appointment table" tabIndex={0}>
             <table className="data-table">
               <thead>
                 <tr>
@@ -82,6 +82,8 @@ export default function Appointments() {
                             <button
                               className="round-action"
                               type="button"
+                              aria-label="Reject"
+                              title="Reject"
                               onClick={() => updateAppointment(appointment._id, "rejected", appointment.status)}
                             >
                               ×
@@ -89,6 +91,8 @@ export default function Appointments() {
                             <button
                               className="round-action accept"
                               type="button"
+                              aria-label="Approve"
+                              title="Approve"
                               onClick={() => updateAppointment(appointment._id, "approved", appointment.status)}
                             >
                               ✓

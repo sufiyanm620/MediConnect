@@ -5,7 +5,7 @@ import { MongoClient } from "mongodb";
 import { chromium } from "playwright-core";
 import sharp from "sharp";
 import { slotKeyIndex } from "../lib/booking-slot.js";
-import { admin, doctor, localStack, patient, read, requestTo } from "./local-stack.mjs";
+import { admin, doctor, localStack, patient, read, requestTo, signIn } from "./local-stack.mjs";
 
 let stack;
 let baseUrl;
@@ -288,6 +288,136 @@ test("Chrome: doctor search keeps filters and navigates distinct pages", async (
     await browser.close();
   }
 }, { timeout: 45000 });
+
+test("Chrome: dashboard appointment controls work at mobile and desktop widths", { timeout: 180000 }, async (t) => {
+  const browser = await launchBrowser();
+  const client = new MongoClient(stack.uri, { directConnection: true });
+  const request = (path, options) => requestTo(baseUrl, path, options);
+  try {
+    const [doctorCookie, adminCookie] = await Promise.all([
+      signIn(request, "/api/doctors/login", doctor, "doctorToken"),
+      signIn(request, "/api/admin/login", admin, "adminToken"),
+    ]);
+    const db = client.db();
+    const doctorRecord = await db.collection("doctors").findOne({ email: doctor.email }, { projection: { _id: 1 } });
+    const user = await db.collection("users").findOne({ email: patient.email }, { projection: { _id: 1 } });
+    const doctorId = String(doctorRecord._id);
+    const date = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+
+    for (const [index, width] of [320, 375, 390, 430, 768, 1440].entries()) {
+      await t.test(`${width}px`, async () => {
+        const mobile = width < 900;
+        const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: mobile, hasTouch: mobile });
+        await context.route("**/*", (route) =>
+          route.request().url().startsWith(baseUrl + "/") ? route.continue() : route.abort());
+        try {
+          await context.addCookies([doctorCookie, adminCookie].map((cookie) => {
+            const [name, value] = cookie.split("=");
+            return { name, value, url: baseUrl, httpOnly: true, secure: true, sameSite: "Lax" };
+          }));
+          const fixtures = ["Doctor approve and complete", "Doctor reject", "Admin approve", "Admin reject"]
+            .map((label, row) => ({
+              name: `Synthetic ${label} ${width}`, userId: String(user._id), email: patient.email,
+              doctor: doctor.name, doctorId, fees: "$50", status: "pending",
+              date: date(20 + index), time: ["09:00 AM", "09:30 AM", "10:00 AM", "10:30 AM"][row],
+              createdAt: new Date(),
+            }));
+          const appointments = db.collection("appointments");
+          const { insertedIds } = await appointments.insertMany(fixtures);
+          const page = await context.newPage();
+          const errors = [];
+          page.on("pageerror", (error) => errors.push(error.message));
+          page.setDefaultTimeout(8000);
+          const open = async (path, label, fixtureIndex) => {
+            await page.goto(baseUrl + path);
+            const table = page.getByRole("region", { name: label });
+            await table.getByRole("row").filter({ hasText: fixtures[fixtureIndex].name }).waitFor();
+            assert.deepEqual(await page.evaluate(() => ({
+              viewport: document.documentElement.clientWidth,
+              document: document.documentElement.scrollWidth,
+            })), { viewport: width, document: width });
+            return table;
+          };
+          async function swipeToActions(table, firstAction) {
+            await table.scrollIntoViewIfNeeded();
+            const cdp = await context.newCDPSession(page);
+            try {
+              let moved = false;
+              for (let attempt = 0; attempt < 10; attempt++) {
+                const box = await table.boundingBox();
+                const button = await firstAction.boundingBox();
+                if (button.x + button.width <= box.x + box.width - 2 && button.x >= box.x + 2) return moved;
+                const y = box.y + 32;
+                const from = box.x + box.width - 18;
+                const to = box.x + 18;
+                const previous = await table.evaluate((node) => node.scrollLeft);
+                await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from, y }] });
+                for (let n = 1; n <= 8; n++) {
+                  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from + (to - from) * n / 8, y }] });
+                }
+                await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+                const handle = await table.elementHandle();
+                await page.waitForFunction(([node, last]) => node.scrollLeft > last, [handle, previous], { timeout: 3000 });
+                moved = true;
+              }
+              assert.fail("The real swipe did not bring appointment actions into the scroll region");
+            } finally { await cdp.detach(); }
+          }
+          async function transition(table, rowIndex, role, action, expected, input = "pointer") {
+            const row = table.getByRole("row").filter({ hasText: fixtures[rowIndex].name });
+            const button = row.getByRole("button", { name: action, exact: true });
+            await button.waitFor();
+            if (input === "keyboard") {
+              await table.focus();
+              for (let step = 0; step < 50 && !(await button.evaluate((node) => node === document.activeElement)); step++) {
+                await page.keyboard.press("Tab");
+              }
+              assert.ok(await button.evaluate((node) => node === document.activeElement), "button must be reachable by Tab");
+            }
+            const saved = page.waitForResponse((response) => {
+              const url = new URL(response.url());
+              return url.pathname === "/api/appointments" && url.searchParams.get("scope") === role &&
+                response.request().method() === "PATCH";
+            });
+            if (input === "keyboard") await page.keyboard.press("Enter");
+            else if (mobile) await button.tap();
+            else await button.click();
+            const response = await saved;
+            assert.equal(response.status(), 200);
+            assert.equal((await response.json()).appointment.status, expected);
+            assert.equal((await appointments.findOne({ _id: insertedIds[rowIndex] })).status, expected);
+          }
+          async function capture(role) {
+            if (width === 390 && process.env.BROWSER_SCREENSHOT_DIR) {
+              await page.screenshot({ path: `${process.env.BROWSER_SCREENSHOT_DIR}/after-${role}-390.png`, animations: "disabled" });
+            }
+          }
+          const doctorTable = await open("/doctor/appointments", "Doctor appointment table", 0);
+          if (mobile) {
+            assert.ok(await swipeToActions(doctorTable, doctorTable.getByRole("row").filter({ hasText: fixtures[0].name })
+              .getByRole("button", { name: "Approve" })));
+          }
+          await capture("doctor");
+          await transition(doctorTable, 0, "doctor", "Approve", "approved");
+          await transition(doctorTable, 0, "doctor", "Complete", "completed", "keyboard");
+          await transition(doctorTable, 1, "doctor", "Reject", "rejected");
+
+          const adminTable = await open("/admin/appointments", "Admin appointment table", 2);
+          if (mobile) {
+            await swipeToActions(adminTable, adminTable.getByRole("row").filter({ hasText: fixtures[2].name })
+              .getByRole("button", { name: "Approve" }));
+          }
+          await capture("admin");
+          await transition(adminTable, 2, "admin", "Approve", "approved");
+          await transition(adminTable, 3, "admin", "Reject", "rejected", "keyboard");
+          assert.deepEqual(errors, []);
+        } finally { await context.close(); }
+      });
+    }
+  } finally {
+    try { await browser.close(); } finally { await client.close(); }
+  }
+});
 
 test("Chrome: old profile images load and offline photo upload errors do not block editing", async () => {
   const browser = await launchBrowser();

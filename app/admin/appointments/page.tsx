@@ -55,7 +55,7 @@ function AppointmentsTable() {
           {doctorId && <Link href="/admin/appointments" className="outline-button compact-button mb-4">All appointments</Link>}
           {status ? <p className="form-status error">{status}</p> : null}
           <LoadError {...page} />
-          <div className="table-card">
+          <div className="table-card appointment-table-scroll" role="region" aria-label="Admin appointment table" tabIndex={0}>
             <table className="data-table">
               <thead>
                 <tr>
@@ -105,6 +105,7 @@ function AppointmentsTable() {
                               className="round-action"
                               type="button"
                               onClick={() => updateAppointment(appointment._id, "approved", appointment.status)}
+                              aria-label="Approve"
                               title="Approve"
                             >
                               ✓
@@ -113,6 +114,7 @@ function AppointmentsTable() {
                               className="round-action"
                               type="button"
                               onClick={() => updateAppointment(appointment._id, "rejected", appointment.status)}
+                              aria-label="Reject"
                               title="Reject"
                             >
                               ×
