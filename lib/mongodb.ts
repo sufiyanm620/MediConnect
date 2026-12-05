@@ -1,11 +1,5 @@
 import mongoose from "mongoose";
 
-const MONGODB_URI = process.env.MONGODB_URI!;
-
-if (!MONGODB_URI) {
-  throw new Error("Please add MONGODB_URI in .env.local");
-}
-
 interface MongooseCache {
   conn: typeof mongoose | null;
   promise: Promise<typeof mongoose> | null;
@@ -30,10 +24,14 @@ export async function connectDB() {
   }
 
   if (!cached.promise) {
+    const uri = process.env.MONGODB_URI;
+    if (!uri) throw new Error("Database is not configured");
     const configuredPool = Number(process.env.MONGODB_MAX_POOL_SIZE ?? 15);
-    cached.promise = mongoose.connect(MONGODB_URI, {
+    cached.promise = mongoose.connect(uri, {
       bufferCommands: false,
-      serverSelectionTimeoutMS: 10000,
+      serverSelectionTimeoutMS: 5000,
+      autoIndex: process.env.MONGODB_AUTO_INDEX !== "false",
+      autoCreate: process.env.MONGODB_AUTO_INDEX !== "false",
       maxPoolSize: Number.isInteger(configuredPool) && configuredPool >= 1 && configuredPool <= 100 ? configuredPool : 15,
       minPoolSize: 0,
       maxIdleTimeMS: 60000,

@@ -8,6 +8,7 @@ import Doctor from "@/models/Doctor";
 import { activeDoctorFilter } from "@/lib/doctor-state";
 import { doctorSessionFilter } from "@/lib/doctor-access";
 import { credentialRules, InputError, validatedFields } from "@/lib/validation";
+import { operationEvent } from "@/lib/operations";
 import {
   isValidEmail,
   jsonError,
@@ -79,7 +80,7 @@ export async function POST(req) {
     return response;
   } catch (error) {
     if (error instanceof InputError) return jsonError(error.message);
-    console.warn("[auth] doctor_login_failed");
+    operationEvent("auth_operation_failed", { role: "doctor", action: "login" });
     return jsonError("Unable to sign in", 500);
   }
 }

@@ -21,8 +21,8 @@ Next.js route types and checks the project without starting a server.
 
 Configure local development using the variable names in `.env.example` and keep
 local values in the ignored `.env.local`. Use a development-only MongoDB replica set
-and local-only authentication credentials. The build requires a MongoDB URI at
-configuration time, even when it does not open a database connection.
+and local-only authentication credentials. Runtime data routes require a URI; a
+production build and the liveness probe do not connect to MongoDB.
 
 ```sh
 npm run dev
@@ -129,6 +129,39 @@ Historical image references are not rewritten. Known, versioned Cloudinary
 URLs use responsive delivery. Other existing remote images are loaded directly
 by the browser, not fetched through an app-controlled image proxy. New image
 references must be local assets or HTTPS links to public-looking hostnames.
+
+## Operations and read-only preflight
+
+- `/api/health/live` reports that Next.js can respond without using MongoDB.
+  `/api/health/ready` returns `200` only when MongoDB responds, a read-only
+  transaction works, the booking slot index matches, and both auth TTL indexes
+  are present. Otherwise it returns `503`. Both responses are non-cacheable;
+  readiness coalesces probes and reuses results for at most one second per instance.
+- Booking checks the slot index and transaction topology before each applicable
+  write. It refuses to book when either prerequisite fails. Failed probes are not a
+  reason to repair, drop, or recreate an index without separate approval.
+- Operational warnings are JSON events. Use `event` to track booking conflict,
+  index, auth throttling, transaction, and provider failures in existing log tools.
+  Events do not include accounts, payloads, headers, database identifiers, or raw exceptions.
+
+Before any production rollout, review the following without changing production data:
+
+1. Confirm the Node.js runtime and pinned versions on the hosting platform, and
+   confirm the database and function regions, network access, and socket budget.
+   On Vercel use the Node.js runtime for the Mongoose and Sharp paths, not Edge.
+2. Confirm a writable replica set, or a cluster with transaction support and
+   unsharded app collections. In particular, the current global partial unique
+   slot index must remain valid; sharding the appointments collection is out of scope.
+3. Compare the existing booking index to `slotKeyIndex` and both `expiresAt`
+   indexes to TTL `0`. Check the new list indexes against the deployed models.
+   Where a separate DBA provisions indexes, set `MONGODB_AUTO_INDEX=false` to
+   keep the app from creating collections or indexes during boot or auth.
+4. With authorized read-only access, run the ownership and slot review on a
+   sanitized disposable copy. Reconcile any ambiguity separately. Do not run
+   a write-mode migration or create indexes as part of this checklist.
+5. Verify live/readiness and the expected HTTPS origin in an isolated preview.
+   Check a signed upload using approved non-production Cloudinary credentials
+   before retiring the old unsigned preset. Leave existing references alone.
 
 ## Booking and appointments
 

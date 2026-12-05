@@ -15,6 +15,7 @@ import bcrypt from "bcryptjs";
 import sharp from "sharp";
 import { doctorResponse, doctorStateFields, publicDoctorFields } from "../lib/response-fields.js";
 import { patientOwnershipFilter } from "../lib/appointment-ownership.js";
+import { slotKeyIndex } from "../lib/booking-slot.js";
 import { after, before, test } from "node:test";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
@@ -30,6 +31,7 @@ let baseUrl;
 let secondApp;
 let secondUrl;
 let databaseUri;
+let serverEnvironment;
 
 async function freePort() {
   const server = createServer();
@@ -41,9 +43,12 @@ async function freePort() {
   return port;
 }
 
-function start(command, args, env) {
-  const child = spawn(command, args, { cwd: project, env, stdio: "ignore" });
-  const processState = { child };
+function start(command, args, env, capture = false) {
+  const child = spawn(command, args, { cwd: project, env, stdio: capture ? ["ignore", "pipe", "pipe"] : "ignore" });
+  const processState = { child, output: "" };
+  for (const stream of [child.stdout, child.stderr]) stream?.on("data", (chunk) => {
+    processState.output = (processState.output + chunk.toString()).slice(-65536);
+  });
   child.on("error", (error) => { processState.error = error; });
   return processState;
 }
@@ -117,9 +122,10 @@ before(async () => {
     ADMIN_EMAIL: admin.email,
     ADMIN_PASSWORD: admin.password,
   };
+  serverEnvironment = serverEnv;
   const startInstance = (port) => start(process.execPath, [
     "node_modules/next/dist/bin/next", "start", "--hostname", host, "--port", String(port),
-  ], serverEnv);
+  ], serverEnv, true);
   const port = await freePort();
   const secondPort = await freePort();
   baseUrl = `http://${host}:${port}`;
@@ -945,4 +951,90 @@ test("profile image uploads require the expected session and reject unsafe reque
   assert.deepEqual(Object.keys(unavailable), ["error"]);
   await read(await request("/api/profile", { method: "PATCH", cookie, body: { image: "javascript:void(0)" } }), 400);
   assert.ok((await request("/imagegroup.avif")).ok);
+});
+
+test("readiness distinguishes missing indexes, standalone MongoDB and database outages", async () => {
+  const live = "/api/health/live", ready = "/api/health/ready";
+  const p = { ...patient, email: "readiness-patient@example.test" };
+  await read(await request("/api/users", { method: "POST", body: p }), 201);
+  const cookie = await signIn("/api/auth/login", p, "patientToken");
+  const profile = await read(await request("/api/doctors/smoke-doctor"), 200);
+  const healthy = await request(ready);
+  assert.match(healthy.headers.get("cache-control"), /no-store/);
+  assert.deepEqual(await read(healthy, 200), {
+    status: "ready", checks: { database: "ok", transactions: "ok", bookingIndex: "ok", authIndexes: "ok" },
+  });
+  const client = new MongoClient(databaseUri, { directConnection: true });
+  try {
+    const collection = client.db().collection("appointments");
+    const original = await collection.countDocuments();
+    await collection.dropIndex(slotKeyIndex.name);
+    try {
+      await read(await request("/api/appointments?scope=patient", { method: "POST", cookie, body: {
+        doctor: profile.name, doctorId: profile._id, date: "2099-01-01", time: "09:00 AM", symptoms: "Synthetic readiness visit",
+      } }), 503);
+      assert.equal(await collection.countDocuments(), original);
+      await delay(1100);
+      assert.equal((await read(await request(ready), 503)).checks.bookingIndex, "missing");
+      assert.deepEqual(await read(await request(live), 200), { status: "alive" });
+    } finally {
+      await collection.createIndex({ bookingSlotKey: 1 }, slotKeyIndex);
+    }
+    await delay(1100);
+    await read(await request(ready), 200);
+  } finally {
+    await client.close();
+  }
+
+  const directory = join(sandbox, "standalone");
+  await mkdir(directory);
+  const port = await freePort();
+  const isolatedURI = `mongodb://${host}:${port}/mediconnect_smoke_standalone?directConnection=true`;
+  const env = { PATH: process.env.PATH, TMPDIR: sandbox };
+  const standalone = start("mongod", ["--bind_ip", host, "--port", String(port), "--dbpath", directory, "--nounixsocket"], env);
+  let server;
+  try {
+    await waitFor(standalone, "disposable standalone MongoDB", async () => {
+      const statusClient = new MongoClient(isolatedURI, { serverSelectionTimeoutMS: 250 });
+      try {
+        return Number((await statusClient.db("admin").command({ serverStatus: 1 })).pid) === standalone.child.pid;
+      } finally {
+        await statusClient.close();
+      }
+    });
+    const probe = new MongoClient(isolatedURI);
+    try {
+      await probe.db().collection("appointments").createIndex({ bookingSlotKey: 1 }, slotKeyIndex);
+      for (const name of ["admin_sessions", "auth_rate_limits"]) await probe.db().collection(name).createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+    } finally {
+      await probe.close();
+    }
+    const serverPort = await freePort();
+    const base = `http://${host}:${serverPort}`;
+    server = start(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", host, "--port", String(serverPort)], {
+      ...serverEnvironment, MONGODB_URI: isolatedURI, MONGODB_AUTO_INDEX: "false",
+    });
+    await waitFor(server, "local readiness fixture", async () => (await request(live, { base })).ok);
+    assert.deepEqual((await read(await request(ready, { base }), 503)).checks,
+      { database: "ok", transactions: "unsupported", bookingIndex: "ok", authIndexes: "ok" });
+    await stop(standalone);
+    await delay(1100);
+    assert.equal((await read(await request(ready, { base }), 503)).checks.database, "unavailable");
+    assert.deepEqual(await read(await request(live, { base }), 200), { status: "alive" });
+  } finally {
+    await Promise.all([stop(server), stop(standalone)]);
+  }
+
+  const events = [app, secondApp].flatMap((process) => process.output.split("\n").flatMap((line) => {
+    if (!line.startsWith("{")) return [];
+    try { return [JSON.parse(line)]; } catch { return []; }
+  }));
+  for (const kind of ["auth_throttled", "booking_conflict", "booking_index_unavailable", "readiness_failed"]) {
+    assert.ok(events.some(({ event }) => event === kind), `${kind} is logged`);
+  }
+  assert.ok(events.every((event) => Object.keys(event).every((key) => ["level", "event", "time", "role", "action"].includes(key))));
+  const logs = JSON.stringify(events);
+  for (const value of [p.email, doctor.email, testSecret, databaseUri, cookie, "Synthetic readiness visit"]) {
+    assert.equal(logs.includes(value), false);
+  }
 });

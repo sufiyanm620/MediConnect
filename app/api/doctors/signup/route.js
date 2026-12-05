@@ -8,6 +8,7 @@ import Doctor from "@/models/Doctor";
 import { createRoleToken, setAuthCookie } from "@/lib/auth";
 import { doctorProfileUpdates } from "@/lib/doctor-profile";
 import { credentialRules, InputError, newPassword, validatedFields } from "@/lib/validation";
+import { operationEvent } from "@/lib/operations";
 import {
   isValidEmail,
   jsonError,
@@ -118,7 +119,7 @@ export async function POST(req) {
       return jsonError("Doctor already exists", 409);
     }
 
-    console.warn("[auth] doctor_signup_failed");
+    operationEvent("auth_operation_failed", { role: "doctor", action: "signup" });
     return jsonError("Unable to create account", 500);
   }
 }

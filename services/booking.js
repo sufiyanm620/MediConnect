@@ -4,6 +4,7 @@ import { clinicClock, generateTimeSlots, isElapsedSlot, normalizeSlotTime } from
 import { canBookDoctor } from "@/lib/doctor-state";
 import { doctorTransaction, DoctorOperationError, lockDoctor } from "@/lib/doctor-lifecycle";
 import { normalizeText } from "@/lib/api";
+import { operationEvent } from "@/lib/operations";
 
 export function isActiveBookingStatus(status) {
   return activeBookingStatuses.includes(status);
@@ -45,6 +46,7 @@ export function reserveAppointment({ doctorId, patientId, name, email, date, tim
 
     const doctorIdString = doctor._id.toString();
     if ((await heldTimes(doctorIdString, date, undefined, session)).includes(time)) {
+      operationEvent("booking_conflict");
       throw new DoctorOperationError(409, "This appointment slot is already booked");
     }
     if (isElapsedSlot(date, time, currentClinicClock())) throw new DoctorOperationError(400, "This appointment slot has elapsed");

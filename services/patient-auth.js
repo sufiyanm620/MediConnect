@@ -7,6 +7,7 @@ import { connectDB } from "@/lib/mongodb";
 import { accountFields, pickFields } from "@/lib/response-fields";
 import User from "@/models/User";
 import { accountName, credentialRules, InputError, newPassword, validatedFields } from "@/lib/validation";
+import { operationEvent } from "@/lib/operations";
 
 export async function registerPatient(req, message) {
   try {
@@ -57,7 +58,7 @@ export async function loginPatient(req, legacy = false) {
     return response;
   } catch (error) {
     if (error instanceof InputError) return jsonError(error.message);
-    console.warn("[auth] patient_login_failed");
+    operationEvent("auth_operation_failed", { role: "patient", action: "login" });
     return jsonError("Unable to sign in", 500);
   }
 }

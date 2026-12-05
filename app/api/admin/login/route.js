@@ -4,6 +4,7 @@ import { createAdminToken, revokeAdminCookie } from "@/lib/admin-auth";
 import { clearAuthCookie, getAuthSecret, setAuthCookie } from "@/lib/auth";
 import { jsonError, normalizeEmail, normalizeText, readJson } from "@/lib/api";
 import { credentialRules, validatedFields } from "@/lib/validation";
+import { operationEvent } from "@/lib/operations";
 
 export async function POST(req) {
   const body = await readJson(req);
@@ -30,7 +31,7 @@ export async function POST(req) {
   const AUTH_SECRET = getAuthSecret();
 
   if (!ADMIN_EMAIL || !ADMIN_PASSWORD || !AUTH_SECRET) {
-    console.warn("[auth] admin_login_unavailable");
+    operationEvent("auth_operation_failed", { role: "admin", action: "login" });
     return jsonError("Unable to sign in", 503);
   }
 
@@ -44,7 +45,7 @@ export async function POST(req) {
     setAuthCookie(response, "adminToken", token);
     return response;
   } catch {
-    console.warn("[auth] admin_session_create_failed");
+    operationEvent("admin_sessions_unavailable", { role: "admin" });
     return jsonError("Authentication temporarily unavailable", 503);
   }
 }
@@ -56,7 +57,7 @@ export async function DELETE(req) {
     clearAuthCookie(response, "adminToken");
     return response;
   } catch {
-    console.warn("[auth] admin_session_revoke_failed");
+    operationEvent("admin_sessions_unavailable", { role: "admin" });
     return jsonError("Authentication temporarily unavailable", 503);
   }
 }

@@ -7,6 +7,7 @@ import { jsonError } from "@/lib/api";
 import { BodyTooLarge, readBoundedBody } from "@/lib/request-body";
 import { profileImageLimit, profileImageTypes } from "@/lib/profile-image";
 import { InvalidProfileImage, sanitizeProfileImage, sendCloudinaryImage } from "@/services/profile-image-upload";
+import { operationEvent } from "@/lib/operations";
 
 export const runtime = "nodejs";
 
@@ -33,6 +34,7 @@ export async function POST(req) {
   } catch (error) {
     if (error instanceof BodyTooLarge) return jsonError("The image must be 3 MiB or smaller.", 413);
     if (error instanceof InvalidProfileImage) return jsonError(error.message);
+    operationEvent("profile_upload_unavailable", { role });
     return jsonError("Photo upload is unavailable. Please try again later.", 503);
   }
 }

@@ -8,7 +8,7 @@ import { generateTimeSlots, isCalendarDate, isElapsedSlot, isPastDate, normalize
 import { verifyAdminRequest } from "@/lib/admin-auth";
 import { verifyRoleRequest, verifyToken } from "@/lib/auth";
 import { roles } from "@/lib/role-routing";
-import { canonicalBookingSlot, hasSlotKeyIndex } from "@/lib/booking-slot";
+import { canonicalBookingSlot } from "@/lib/booking-slot";
 import { appointmentFields, pickFields } from "@/lib/response-fields";
 import { doctorOwnershipFilter, patientOwnershipFilter } from "@/lib/appointment-ownership";
 import { doctorSessionFilter, getDoctorSessionState } from "@/lib/doctor-access";
@@ -19,6 +19,8 @@ import { PageInputError, readPage } from "@/lib/pagination";
 import { canMoveStatus } from "@/lib/appointment-transitions";
 import { currentClinicClock, heldTimes, isActiveBookingStatus, isDuplicateBookingSlotError, reserveAppointment } from "@/services/booking";
 import { appointmentUpdateRules, bookingRules, InputError, textLimit, validatedFields } from "@/lib/validation";
+import { bookingWriteReady } from "@/lib/database-health";
+import { operationEvent } from "@/lib/operations";
 import {
   appointmentStatuses,
   jsonError,
@@ -27,26 +29,12 @@ import {
   readJson,
 } from "@/lib/api";
 
-let slotIndexCheck;
-
-async function ensureSlotIndex() {
-  slotIndexCheck ??= (async () => {
-    await Appointment.init();
-    if (!hasSlotKeyIndex(await Appointment.collection.listIndexes().toArray())) {
-      throw new Error("Appointment slot index is unavailable");
-    }
-  })().catch((error) => {
-    slotIndexCheck = undefined;
-    throw error;
-  });
-  await slotIndexCheck;
-}
-
 async function slotsReady() {
   try {
-    await ensureSlotIndex();
-    return true;
+    await Appointment.init();
+    return await bookingWriteReady(Appointment.db.db);
   } catch {
+    operationEvent("booking_index_unavailable");
     return false;
   }
 }
@@ -231,10 +219,11 @@ export async function POST(req) {
     );
   } catch (error) {
     if (error instanceof InputError) return jsonError(error.message);
-    if (error instanceof DoctorOperationError) return jsonError(error.message, error.status);
     if (isDuplicateBookingSlotError(error)) {
+      operationEvent("booking_conflict");
       return jsonError("This appointment slot is already booked", 409);
     }
+    if (error instanceof DoctorOperationError) return jsonError(error.message, error.status);
 
     return jsonError("Unable to create appointment", 500);
   }
