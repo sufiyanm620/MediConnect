@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getPageRole, rolePages } from "@/lib/role-routing";
 import { clearAuthCookie, isAllowedMutation, verifyCookieRole } from "@/lib/auth";
+import { isActiveAdminSession } from "@/lib/admin-auth";
 
-export function middleware(req: NextRequest) {
+export async function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   if (pathname.startsWith("/api/")) {
     if (!isAllowedMutation(req)) {
@@ -16,7 +17,9 @@ export function middleware(req: NextRequest) {
   }
 
   const role = getPageRole(pathname);
-  if (!role || verifyCookieRole(req, role)) return NextResponse.next();
+  if (!role) return NextResponse.next();
+  const session = verifyCookieRole(req, role);
+  if (session && (role !== "admin" || await isActiveAdminSession(session))) return NextResponse.next();
 
   // Next requires an absolute URL here and relativizes it against the original
   // server request. nextUrl can normalize loopback hosts to localhost.

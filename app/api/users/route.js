@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { accountFields, pickFields } from "@/lib/response-fields";
-import { limitAuth } from "@/lib/auth-rate-limit";
+import { limitAuth } from "@/lib/auth-store";
 import { connectDB } from "@/lib/mongodb";
 import bcrypt from "bcryptjs";
 import User from "@/models/User";
@@ -19,7 +19,7 @@ const MIN_PASSWORD_LENGTH = 6;
 
 export async function GET(req) {
   try {
-    if (!verifyAdminRequest(req)) {
+    if (!(await verifyAdminRequest(req))) {
       return jsonError("Admin access required", 401);
     }
 
@@ -46,7 +46,7 @@ export async function POST(req) {
 
     const name = normalizeText(body.name);
     const email = normalizeEmail(body.email);
-    const limited = limitAuth("signup", "patient", email);
+    const limited = await limitAuth("signup", "patient", email);
     if (limited) return limited;
     const password = normalizeText(body.password);
 
@@ -103,7 +103,7 @@ export async function PUT(req) {
 
     const email = normalizeEmail(body.email);
 
-    const limited = limitAuth("login", "patient", email);
+    const limited = await limitAuth("login", "patient", email);
 
     if (limited) return limited;
     const password = normalizeText(body.password);

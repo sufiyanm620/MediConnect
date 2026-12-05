@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api";
 import { verifyCookieRole } from "@/lib/auth";
+import { isActiveAdminSession } from "@/lib/admin-auth";
 import { connectDB } from "@/lib/mongodb";
 import { roles } from "@/lib/role-routing";
 import Doctor from "@/models/Doctor";
@@ -19,7 +20,9 @@ export async function GET(req) {
     for (const expected of available) {
       const session = verifyCookieRole(req, expected);
       if (!session) continue;
-      if (expected !== "admin") {
+      if (expected === "admin") {
+        if (!(await isActiveAdminSession(session))) continue;
+      } else {
         await connectDB();
         if (!(await (expected === "doctor" ? Doctor : User).exists({ _id: session.id }))) continue;
       }

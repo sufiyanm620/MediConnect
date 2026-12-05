@@ -23,6 +23,8 @@ let sandbox;
 let mongo;
 let app;
 let baseUrl;
+let secondApp;
+let secondUrl;
 let databaseUri;
 
 async function freePort() {
@@ -93,11 +95,7 @@ before(async () => {
     }
   });
 
-  const port = await freePort();
-  baseUrl = `http://${host}:${port}`;
-  app = start(process.execPath, [
-    "node_modules/next/dist/bin/next", "start", "--hostname", host, "--port", String(port),
-  ], {
+  const serverEnv = {
     ...childEnv,
     NODE_ENV: "production",
     NEXT_TELEMETRY_DISABLED: "1",
@@ -105,17 +103,28 @@ before(async () => {
     AUTH_SECRET: testSecret,
     ADMIN_EMAIL: admin.email,
     ADMIN_PASSWORD: admin.password,
-  });
-  await waitFor(app, "Next.js production server (run npm run build first)", async () => {
-    const response = await fetch(baseUrl, { signal: AbortSignal.timeout(1000) });
-    await response.body?.cancel();
-    return response.ok;
-  });
+  };
+  const startInstance = (port) => start(process.execPath, [
+    "node_modules/next/dist/bin/next", "start", "--hostname", host, "--port", String(port),
+  ], serverEnv);
+  const port = await freePort();
+  const secondPort = await freePort();
+  baseUrl = `http://${host}:${port}`;
+  secondUrl = `http://${host}:${secondPort}`;
+  app = startInstance(port);
+  secondApp = startInstance(secondPort);
+  await Promise.all([[app, baseUrl], [secondApp, secondUrl]].map(([child, url]) =>
+    waitFor(child, "Next.js production server (run npm run build first)", async () => {
+      const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
+      await response.body?.cancel();
+      return response.ok;
+    })
+  ));
 }, { timeout: 60000 });
 
 after(async () => {
   try {
-    await stop(app);
+    await Promise.all([stop(app), stop(secondApp)]);
   } finally {
     try {
       await stop(mongo);
@@ -125,13 +134,13 @@ after(async () => {
   }
 });
 
-function request(path, { method = "GET", body, cookie, origin = baseUrl, authorization } = {}) {
+function request(path, { method = "GET", body, cookie, base = baseUrl, origin = base, authorization } = {}) {
   const headers = {};
   if (cookie) headers.cookie = cookie;
   if (authorization) headers.authorization = authorization;
   if (method !== "GET" && origin) headers.origin = origin;
   if (body !== undefined) headers["content-type"] = "application/json";
-  return fetch(new URL(path, baseUrl), {
+  return fetch(new URL(path, base), {
     method, headers, redirect: "manual", signal: AbortSignal.timeout(10000),
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -315,12 +324,16 @@ test("patient, doctor and admin complete a synthetic appointment through the API
 
 test("patient login routes share a rate limit without blocking a different patient", async () => {
   const account = { email: "throttled@example.test", password: "synthetic-password" };
-  for (let i = 0; i < 10; i += 1) {
-    await read(await request("/api/auth/login", { method: "POST", body: account }), 401);
+  const responses = await Promise.all(Array.from({ length: 12 }, (_, i) => i % 2
+    ? request("/api/users", { method: "PUT", body: account, base: secondUrl })
+    : request("/api/auth/login", { method: "POST", body: account })
+  ));
+  assert.deepEqual(responses.map((response) => response.status).sort(), [
+    ...Array(10).fill(401), 429, 429,
+  ]);
+  for (const limited of responses.filter((response) => response.status === 429)) {
+    assert.ok(Number(limited.headers.get("retry-after")) > 0);
   }
-  const response = await request("/api/users", { method: "PUT", body: account });
-  await read(response, 429);
-  assert.ok(Number(response.headers.get("retry-after")) > 0);
   await signIn("/api/users", patient, "patientToken", "PUT");
 });
 
@@ -569,4 +582,22 @@ test("slot audits preserve history and bounded backfill can rerun safely", async
   } finally {
     await client.close();
   }
+});
+
+test("admin logout revokes copied credentials across app instances", async () => {
+  const revoked = await signIn("/api/admin/login", admin, "adminToken");
+  const unaffected = await signIn("/api/admin/login", admin, "adminToken");
+  const authorization = `Bearer ${revoked.slice(revoked.indexOf("=") + 1)}`;
+  await read(await request("/api/admin/stats", { cookie: revoked, base: secondUrl }), 200);
+  await read(await request("/api/admin/login", { method: "DELETE", cookie: revoked }), 200);
+  await read(await request("/api/admin/stats", { cookie: revoked, base: secondUrl }), 401);
+  await read(await request("/api/appointments?scope=admin", { authorization, base: secondUrl }), 401);
+  await read(await request("/api/doctors", {
+    method: "PATCH", cookie: revoked, base: secondUrl, body: { availability: "Unavailable" },
+  }), 401);
+  assert.equal((await request("/admin/dashboard", { cookie: revoked, base: secondUrl })).status, 307);
+  assert.deepEqual(await read(await request("/api/auth/session?role=admin", {
+    cookie: revoked, base: secondUrl,
+  }), 200), { role: null });
+  await read(await request("/api/admin/stats", { cookie: unaffected, base: secondUrl }), 200);
 });

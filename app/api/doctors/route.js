@@ -68,7 +68,7 @@ export async function GET() {
 
 export async function POST(req) {
   try {
-    if (!verifyAdminRequest(req)) {
+    if (!(await verifyAdminRequest(req))) {
       return jsonError("Admin access required", 401);
     }
 
@@ -126,7 +126,7 @@ export async function POST(req) {
 
 export async function PATCH(req) {
   try {
-    if (!verifyAdminRequest(req)) {
+    if (!(await verifyAdminRequest(req))) {
       return jsonError("Admin access required", 401);
     }
 

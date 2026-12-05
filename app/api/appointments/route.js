@@ -135,7 +135,9 @@ export async function GET(req) {
     if (!actor) return jsonError("A valid appointment scope is required");
     if ((slotDoctor || slotDate) && actor !== "patient") return jsonError("Patient access required", 403);
     const session = verifyRoleRequest(req, actor);
-    if (!session) return jsonError("Authentication required", 401);
+    if (!session || (actor === "admin" && !(await verifyAdminRequest(req)))) {
+      return jsonError("Authentication required", 401);
+    }
     await connectDB();
     if (!(await accountExists(actor, session))) return jsonError("Authentication required", 401);
 
@@ -302,7 +304,9 @@ export async function PATCH(req) {
     const actor = requestedRole(req);
     if (!actor) return jsonError("A valid appointment scope is required");
     const session = verifyRoleRequest(req, actor);
-    if (!session) return jsonError("Authentication required", 401);
+    if (!session || (actor === "admin" && !(await verifyAdminRequest(req)))) {
+      return jsonError("Authentication required", 401);
+    }
 
     const body = await readJson(req);
 
@@ -412,7 +416,7 @@ export async function DELETE(req) {
     if (params.has("scope") && requestedRole(req) !== "admin") {
       return jsonError("Admin access required", 403);
     }
-    if (!verifyAdminRequest(req)) {
+    if (!(await verifyAdminRequest(req))) {
       return jsonError("Admin access required", 401);
     }
 

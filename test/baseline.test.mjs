@@ -84,17 +84,23 @@ test("login return links remain same-origin and respect role boundaries", () => 
   }
 });
 
-test("auth throttles reset and independent accounts can still sign in", () => {
+test("auth throttles reset and independent accounts can still sign in", async () => {
   let now = 1;
-  const attempt = createAuthLimiter(() => now);
-  for (let i = 0; i < 10; i += 1) assert.equal(attempt("login", "patient", "one@example.test"), 0);
-  assert.ok(attempt("login", "patient", "one@example.test") > 0);
-  assert.equal(attempt("login", "patient", "two@example.test"), 0);
-  for (let i = 0; i < 5; i += 1) assert.equal(attempt("signup", "doctor", "one@example.test"), 0);
-  assert.ok(attempt("signup", "doctor", "one@example.test") > 0);
+  const buckets = new Map();
+  const consume = async (key) => {
+    const count = (buckets.get(key) || 0) + 1;
+    buckets.set(key, count);
+    return count;
+  };
+  const attempt = createAuthLimiter(consume, "synthetic-test-key", () => now);
+  for (let i = 0; i < 10; i += 1) assert.equal(await attempt("login", "patient", "one@example.test"), 0);
+  assert.ok(await attempt("login", "patient", "one@example.test") > 0);
+  assert.equal(await attempt("login", "patient", "two@example.test"), 0);
+  for (let i = 0; i < 5; i += 1) assert.equal(await attempt("signup", "doctor", "one@example.test"), 0);
+  assert.ok(await attempt("signup", "doctor", "one@example.test") > 0);
   now += 15 * 60_000;
-  assert.equal(attempt("login", "patient", "one@example.test"), 0);
-  assert.equal(attempt("signup", "doctor", "one@example.test"), 0);
+  assert.equal(await attempt("login", "patient", "one@example.test"), 0);
+  assert.equal(await attempt("signup", "doctor", "one@example.test"), 0);
 });
 
 test("legacy auth keys are removed from both browser stores without clearing other data", (t) => {

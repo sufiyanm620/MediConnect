@@ -73,11 +73,16 @@ The booking slot migration is dry-run by default. See the audit procedure below.
   rewrites the application origin as seen by Next.js, set the server-only
   `AUTH_ALLOWED_ORIGIN` to the exact public origin (scheme, host, and port).
 - Role-specific logout expires that cookie and clears legacy authentication
-  storage. JWTs remain stateless. A separately retained token expires on its
-  original schedule.
+  storage. Admin tokens also carry an opaque session ID checked against MongoDB.
+  Admin logout revokes the same token across app instances. Existing admin
+  sessions from before this change require a new sign-in. Patient and doctor
+  JWTs remain stateless until their original expiry.
 - Sign-in and signup limit attempts per normalized email and per role in fixed
-  windows that expire automatically. The limits are shared by route aliases
-  within a Node process. Horizontally scaled deployments need shared counters.
+  windows. MongoDB increments the counters atomically and shares them across
+  route aliases and app instances. Old counters and admin sessions use TTL
+  indexes. Authentication fails closed if the shared store is unavailable.
+  Align instance clocks and grant the app permission to create the two TTL
+  indexes before enabling traffic.
 
 ## Booking and appointments
 

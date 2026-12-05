@@ -9,7 +9,7 @@ import { adminAppointmentFields, pickFields } from "@/lib/response-fields";
 
 export async function GET(req) {
   try {
-    if (!verifyAdminRequest(req)) {
+    if (!(await verifyAdminRequest(req))) {
       return jsonError("Admin access required", 401);
     }
 

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { accountFields, pickFields } from "@/lib/response-fields";
-import { limitAuth } from "@/lib/auth-rate-limit";
+import { limitAuth } from "@/lib/auth-store";
 import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
 import { generateTimeSlots } from "@/lib/appointment-slots";
@@ -47,7 +47,7 @@ export async function POST(req) {
 
     const name = normalizeText(body.name);
     const email = normalizeEmail(body.email);
-    const limited = limitAuth("signup", "doctor", email);
+    const limited = await limitAuth("signup", "doctor", email);
     if (limited) return limited;
     const password = typeof body.password === "string" ? body.password : "";
     const specialization = normalizeText(body.specialization);

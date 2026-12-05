@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { limitAuth } from "@/lib/auth-rate-limit";
-import { createAdminToken } from "@/lib/admin-auth";
+import { limitAuth } from "@/lib/auth-store";
+import { createAdminToken, revokeAdminCookie } from "@/lib/admin-auth";
 import { clearAuthCookie, getAuthSecret, setAuthCookie } from "@/lib/auth";
 import { jsonError, normalizeEmail, normalizeText, readJson } from "@/lib/api";
 
@@ -13,7 +13,7 @@ export async function POST(req) {
 
   const email = normalizeEmail(body.email);
 
-  const limited = limitAuth("login", "admin", email);
+  const limited = await limitAuth("login", "admin", email);
 
   if (limited) return limited;
   const password = normalizeText(body.password);
@@ -31,18 +31,25 @@ export async function POST(req) {
     return jsonError("Invalid email or password", 401);
   }
 
-  const token = createAdminToken(email);
-  const response = NextResponse.json({ message: "Login successful" });
-
-  setAuthCookie(response, "adminToken", token);
-
-  return response;
+  try {
+    const token = await createAdminToken(email);
+    const response = NextResponse.json({ message: "Login successful" });
+    setAuthCookie(response, "adminToken", token);
+    return response;
+  } catch {
+    console.warn("[auth] admin_session_create_failed");
+    return jsonError("Authentication temporarily unavailable", 503);
+  }
 }
 
-export async function DELETE() {
-  const response = NextResponse.json({ message: "Logged out" });
-
-  clearAuthCookie(response, "adminToken");
-
-  return response;
+export async function DELETE(req) {
+  try {
+    await revokeAdminCookie(req);
+    const response = NextResponse.json({ message: "Logged out" });
+    clearAuthCookie(response, "adminToken");
+    return response;
+  } catch {
+    console.warn("[auth] admin_session_revoke_failed");
+    return jsonError("Authentication temporarily unavailable", 503);
+  }
 }
