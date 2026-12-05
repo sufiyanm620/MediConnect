@@ -14,6 +14,11 @@ nvm use
 npm ci
 ```
 
+Open the MediConnect repository folder in VS Code. To use the installed
+TypeScript compiler for editor diagnostics, run **TypeScript: Select TypeScript
+Version** and choose **Use Workspace Version**. `npm run typecheck` generates
+Next.js route types and checks the project without starting a server.
+
 Configure local development using the variable names in `.env.example` and keep
 local values in the ignored `.env.local`. Use a development-only MongoDB database
 and local-only authentication credentials. The build requires a MongoDB URI at
