@@ -3,24 +3,11 @@ import { connectDB } from "@/lib/mongodb";
 import { generateTimeSlots } from "@/lib/appointment-slots";
 import { verifyRoleRequest } from "@/lib/auth";
 import Doctor from "@/models/Doctor";
-import { cleanObject, jsonError, readJson } from "@/lib/api";
+import { jsonError, readJson } from "@/lib/api";
 import { doctorResponse, doctorStateFields, ownDoctorFields } from "@/lib/response-fields";
 import { doctorSessionFilter } from "@/lib/doctor-access";
 
-const editableFields = [
-  "name",
-  "specialization",
-  "degree",
-  "experience",
-  "location",
-  "fees",
-  "about",
-  "focus",
-  "image",
-  "availability",
-  "availabilityTimings",
-  "address",
-];
+import { doctorProfileUpdates } from "@/lib/doctor-profile";
 
 export async function GET(req) {
   try {
@@ -61,7 +48,7 @@ export async function PATCH(req) {
 
     const doctor = await Doctor.findOneAndUpdate(
       doctorSessionFilter(doctorPayload),
-      { $set: cleanObject(body, editableFields) },
+      { $set: doctorProfileUpdates(body) },
       { new: true, runValidators: true }
     );
 

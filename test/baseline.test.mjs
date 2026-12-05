@@ -8,6 +8,15 @@ import { getLoginDestination, getPageRole } from "../lib/role-routing.js";
 import { createAuthLimiter } from "../lib/auth-rate-limit.js";
 import { clearLegacyAuthStorage } from "../lib/browser-session.js";
 import { canBookDoctor, doctorState, verificationLabel } from "../lib/doctor-state.js";
+import { canMoveStatus } from "../lib/appointment-transitions.js";
+
+test("appointment transition policy keeps patient and doctor powers distinct", () => {
+  for (const next of ["approved", "rejected", "completed"]) assert.equal(canMoveStatus("pending", next, "patient"), false);
+  assert.equal(canMoveStatus("pending", "cancelled", "patient"), true);
+  assert.equal(canMoveStatus("approved", "completed", "doctor"), true);
+  assert.equal(canMoveStatus("pending", "completed", "doctor"), false);
+  assert.equal(canMoveStatus("cancelled", "approved", "admin"), false);
+});
 
 test("doctor verification, access and appointment availability are independent", () => {
   assert.deepEqual(doctorState({}), { verification: "unrecorded", account: "active", availability: "Available" });

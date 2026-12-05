@@ -4,11 +4,11 @@ import { connectDB } from "@/lib/mongodb";
 import Appointment from "@/models/Appointment";
 import Doctor from "@/models/Doctor";
 import User from "@/models/User";
-import { clinicClock, generateTimeSlots, isCalendarDate, isElapsedSlot, isPastDate, normalizeSlotTime } from "@/lib/appointment-slots";
+import { generateTimeSlots, isCalendarDate, isElapsedSlot, isPastDate, normalizeSlotTime } from "@/lib/appointment-slots";
 import { verifyAdminRequest } from "@/lib/admin-auth";
 import { verifyRoleRequest, verifyToken } from "@/lib/auth";
 import { roles } from "@/lib/role-routing";
-import { activeBookingStatuses, buildBookingSlotKey, canonicalBookingSlot, hasSlotKeyIndex } from "@/lib/booking-slot";
+import { canonicalBookingSlot, hasSlotKeyIndex } from "@/lib/booking-slot";
 import { appointmentFields, pickFields } from "@/lib/response-fields";
 import { doctorOwnershipFilter, patientOwnershipFilter } from "@/lib/appointment-ownership";
 import { doctorSessionFilter, getDoctorSessionState } from "@/lib/doctor-access";
@@ -16,6 +16,8 @@ import { DoctorOperationError, doctorTransaction, lockDoctor } from "@/lib/docto
 import { canBookDoctor, publicDoctorFilter } from "@/lib/doctor-state";
 import { appointmentPage, dashboardAppointments, doctorPatientPage, historyStatus, publicReviewSummary } from "@/services/appointment-reads";
 import { PageInputError, readPage } from "@/lib/pagination";
+import { canMoveStatus } from "@/lib/appointment-transitions";
+import { currentClinicClock, heldTimes, isActiveBookingStatus, isDuplicateBookingSlotError, reserveAppointment } from "@/services/booking";
 import {
   appointmentStatuses,
   jsonError,
@@ -67,52 +69,6 @@ async function accountExists(actor, session) {
     return Boolean(doctor && doctor.verificationStatus !== "pending");
   }
   return Boolean(await User.exists({ _id: session.id }));
-}
-
-function isActiveBookingStatus(status) {
-  return activeBookingStatuses.includes(status);
-}
-
-function currentClinicClock() {
-  return clinicClock(new Date(), process.env.CLINIC_TIMEZONE || undefined);
-}
-
-async function heldTimes(doctorId, date, exceptId, session = null) {
-  const rows = await Appointment.find({
-    doctorId,
-    status: { $in: activeBookingStatuses },
-    $or: [{ appointmentDate: date }, { date }],
-    ...(exceptId && { _id: { $ne: exceptId } }),
-  }).session(session).select("appointmentTime time").lean();
-  return [...new Set(rows.flatMap((row) => [row.appointmentTime, row.time])
-    .map(normalizeSlotTime).filter(Boolean))];
-}
-
-function isDuplicateBookingSlotError(error) {
-  return (
-    error?.code === 11000 &&
-    (error?.keyPattern?.bookingSlotKey || error?.message?.includes("bookingSlotKey"))
-  );
-}
-
-function canMoveStatus(currentStatus, nextStatus, actor) {
-  if (actor === "patient") {
-    return nextStatus === "cancelled" && ["pending", "approved"].includes(currentStatus);
-  }
-
-  if (nextStatus === "approved" || nextStatus === "rejected") {
-    return currentStatus === "pending";
-  }
-
-  if (nextStatus === "completed") {
-    return currentStatus === "approved";
-  }
-
-  if (nextStatus === "cancelled") {
-    return ["pending", "approved"].includes(currentStatus);
-  }
-
-  return false;
 }
 
 export async function GET(req) {
@@ -262,45 +218,7 @@ export async function POST(req) {
     }
 
     if (!(await slotsReady())) return jsonError("Appointment booking is temporarily unavailable", 503);
-    const appointment = await doctorTransaction(async (session) => {
-      const doctor = await lockDoctor({ _id: doctorId }, session);
-      if (!doctor) throw new DoctorOperationError(404, "Doctor not found");
-      if (!canBookDoctor(doctor)) throw new DoctorOperationError(409, "Doctor is not available for booking");
-
-      const fees = normalizeText(doctor.fees);
-      if (!fees) throw new DoctorOperationError(409, "Doctor's consultation fee is unavailable");
-      const allowedSlots = generateTimeSlots(doctor.availabilityTimings);
-      if (!allowedSlots.length) throw new DoctorOperationError(409, "Doctor's schedule is unavailable for booking");
-      if (!allowedSlots.includes(time)) throw new DoctorOperationError(400, "Invalid appointment time slot");
-
-      const doctorIdString = doctor._id.toString();
-      if ((await heldTimes(doctorIdString, date, undefined, session)).includes(time)) {
-        throw new DoctorOperationError(409, "This appointment slot is already booked");
-      }
-      if (isElapsedSlot(date, time, currentClinicClock())) throw new DoctorOperationError(400, "This appointment slot has elapsed");
-
-      const [created] = await Appointment.create([{
-        patientId: patient.id,
-        userId: patient.id,
-        doctor: doctor.name,
-        doctorId: doctorIdString,
-        doctorEmail: doctor.email || "",
-        doctorSpecialization: doctor.specialization,
-        doctorImage: doctor.image,
-        name,
-        email,
-        date,
-        time,
-        appointmentDate: date,
-        appointmentTime: time,
-        bookingSlotKey: buildBookingSlotKey(doctorIdString, date, time),
-        fees,
-        notes: symptoms,
-        symptoms,
-        status: "pending",
-      }], { session });
-      return created;
-    });
+    const appointment = await reserveAppointment({ doctorId, patientId: patient.id, name, email, date, time, symptoms });
 
     return NextResponse.json(
       {

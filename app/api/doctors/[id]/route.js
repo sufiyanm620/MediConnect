@@ -10,28 +10,13 @@ import { publicDoctorFilter } from "@/lib/doctor-state";
 import { listDoctors } from "@/services/doctor-directory";
 import { publicReviewSummary } from "@/services/appointment-reads";
 import {
-  cleanObject,
   jsonError,
   normalizeText,
   readJson,
 
 } from "@/lib/api";
 
-const editableFields = [
-  "name",
-  "specialization",
-  "degree",
-  "experience",
-  "location",
-  "fees",
-  "about",
-  "focus",
-  "image",
-  "availability",
-  "availabilityTimings",
-  "patients",
-  "address",
-];
+import { doctorProfileUpdates } from "@/lib/doctor-profile";
 
 
 export async function GET(req, { params }) {
@@ -88,7 +73,7 @@ export async function PATCH(req, { params }) {
       return NextResponse.json({ message: "Doctor account updated", doctor: doctorResponse(doctor, "admin") });
     }
 
-    const updates = cleanObject(body, editableFields);
+    const updates = doctorProfileUpdates(body, true);
     if (updates.availabilityTimings !== undefined && !generateTimeSlots(updates.availabilityTimings).length) {
       return jsonError("Invalid availability timings");
     }
