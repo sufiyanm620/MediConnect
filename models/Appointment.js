@@ -42,6 +42,10 @@ AppointmentSchema.index(
 );
 AppointmentSchema.index({ email: 1, createdAt: -1 });
 AppointmentSchema.index({ status: 1, createdAt: -1 });
+AppointmentSchema.index({ createdAt: -1, _id: -1 });
+AppointmentSchema.index({ doctorId: 1, createdAt: -1, _id: -1 });
+AppointmentSchema.index({ patientId: 1, createdAt: -1, _id: -1 });
+AppointmentSchema.index({ userId: 1, createdAt: -1, _id: -1 });
 
 export default mongoose.models.Appointment ||
   mongoose.model("Appointment", AppointmentSchema);

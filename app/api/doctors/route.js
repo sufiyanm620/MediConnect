@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
-import { doctorResponse, doctorStateFields, publicDoctorFields } from "@/lib/response-fields";
+import { doctorResponse } from "@/lib/response-fields";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import { generateTimeSlots } from "@/lib/appointment-slots";
 import { getAdminRequestSession, verifyAdminRequest } from "@/lib/admin-auth";
 import { availabilityOptions, changeDoctorState, DoctorOperationError } from "@/lib/doctor-lifecycle";
-import { publicDoctorFilter } from "@/lib/doctor-state";
+import { listDoctors, directorySpecialties } from "@/services/doctor-directory";
+import { PageInputError } from "@/lib/pagination";
 import Doctor from "@/models/Doctor";
 import {
   jsonError,
@@ -53,17 +54,16 @@ function normalizeDoctorInput(body) {
   };
 }
 
-export async function GET() {
+export async function GET(req) {
   try {
     await connectDB();
 
-    const doctors = await Doctor.find({ ...publicDoctorFilter, availability: { $ne: "Blocked" } })
-      .select([...publicDoctorFields, ...doctorStateFields].join(" "))
-      .sort({ createdAt: -1, name: 1 })
-      .lean();
-
-    return NextResponse.json(doctors.map((doctor) => doctorResponse(doctor)));
-  } catch {
+    const params = new URL(req.url).searchParams;
+    const { items, headers } = await listDoctors(params);
+    if (params.get("facets") === "1") return NextResponse.json({ items, specialties: await directorySpecialties() }, { headers });
+    return NextResponse.json(items, { headers });
+  } catch (error) {
+    if (error instanceof PageInputError) return jsonError(error.message);
     return jsonError("Unable to fetch doctors", 500);
   }
 }

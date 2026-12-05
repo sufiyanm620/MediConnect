@@ -6,6 +6,7 @@ import bcrypt from "bcryptjs";
 import User from "@/models/User";
 import { clearAuthCookie, createToken, setAuthCookie } from "@/lib/auth";
 import { verifyAdminRequest } from "@/lib/admin-auth";
+import { findPage, pageResult, PageInputError, readPage } from "@/lib/pagination";
 import {
   isValidEmail,
   jsonError,
@@ -25,13 +26,11 @@ export async function GET(req) {
 
     await connectDB();
 
-    const users = await User.find({})
-      .select(accountFields.join(" "))
-      .sort({ createdAt: -1 })
-      .lean();
-
-    return NextResponse.json(users.map((user) => pickFields(user, accountFields)));
-  } catch {
+    const page = readPage(new URL(req.url).searchParams, "admin-patients");
+    const { items, headers } = pageResult(await findPage(User, {}, accountFields, page), page, (row) => pickFields(row, accountFields));
+    return NextResponse.json(items, { headers });
+  } catch (error) {
+    if (error instanceof PageInputError) return jsonError(error.message);
     return jsonError("Unable to fetch users", 500);
   }
 }

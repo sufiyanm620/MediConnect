@@ -1,10 +1,11 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import toast from "react-hot-toast";
 import Footer from "../components/Footer";
 import Navbar from "../components/navbar";
+import { LoadError, PageControls, requestJson, useListPage } from "../components/list-page";
 
 interface Appointment {
   _id: string;
@@ -30,82 +31,49 @@ const tabs = [
 ];
 
 export default function MyAppointments() {
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [activeTab, setActiveTab] = useState("upcoming");
+  const page = useListPage<Appointment>(`/api/appointments?scope=patient&tab=${activeTab}`);
+  const { items: filteredAppointments, loading } = page;
   const [selected, setSelected] = useState<Appointment | null>(null);
   const [rating, setRating] = useState("5");
   const [review, setReview] = useState("");
-  const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
-
-  useEffect(() => {
-    fetch("/api/appointments?scope=patient")
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setAppointments(data);
-        } else {
-          setStatus(data.error || "Unable to load appointments.");
-        }
-      })
-      .catch(() => setStatus("Unable to load appointments."))
-      .finally(() => setLoading(false));
-  }, []);
-
-  const filteredAppointments = useMemo(
-    () =>
-      appointments.filter((appointment) => {
-        if (activeTab === "completed") return appointment.status === "completed";
-        if (activeTab === "cancelled") return ["cancelled", "rejected"].includes(appointment.status);
-        return !["completed", "cancelled", "rejected"].includes(appointment.status);
-      }),
-    [activeTab, appointments]
-  );
 
   const cancelAppointment = async (id: string, expectedStatus: string) => {
     const toastId = toast.loading("Cancelling appointment...");
-    const res = await fetch("/api/appointments?scope=patient", {
+    setStatus("");
+    try {
+    await requestJson("/api/appointments?scope=patient", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, status: "cancelled", expectedStatus }),
     });
 
-    if (!res.ok) {
-      const data = await res.json();
-      setStatus(data.error || "Unable to cancel appointment.");
-      toast.error(data.error || "Unable to cancel appointment.", { id: toastId });
-      return;
-    }
-
-    setAppointments((items) =>
-      items.map((item) => (item._id === id ? { ...item, status: "cancelled" } : item))
-    );
+    page.refresh();
     toast.success("Appointment cancelled.", { id: toastId });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unable to cancel appointment.";
+      setStatus(message);
+      toast.error(message, { id: toastId });
+    }
   };
 
   const saveReview = async () => {
     if (!selected) return;
 
     const toastId = toast.loading("Saving review...");
-    const res = await fetch("/api/appointments?scope=patient", {
+    try {
+    await requestJson("/api/appointments?scope=patient", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: selected._id, rating: Number(rating), review }),
     });
-    const data = await res.json();
-
-    if (!res.ok) {
-      toast.error(data.error || "Unable to save review.", { id: toastId });
-      return;
-    }
-
-    setAppointments((items) =>
-      items.map((item) =>
-        item._id === selected._id ? { ...item, rating: Number(rating), review } : item
-      )
-    );
+    page.refresh();
     toast.success("Review saved.", { id: toastId });
     setSelected(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to save review.", { id: toastId });
+    }
   };
 
   return (
@@ -115,6 +83,7 @@ export default function MyAppointments() {
       <section className="page-shell section-block">
         <h1 className="mb-6 text-2xl font-semibold text-[#f8fbff]">My appointments</h1>
         {status ? <p className="form-status error">{status}</p> : null}
+        <LoadError {...page} />
 
         <div className="login-tabs mb-6 w-fit" role="tablist">
           {tabs.map((tab) => (
@@ -130,7 +99,7 @@ export default function MyAppointments() {
         </div>
 
         {loading ? <p className="form-status">Loading appointments...</p> : null}
-        {!loading && filteredAppointments.length === 0 ? (
+        {!loading && !page.error && filteredAppointments.length === 0 ? (
           <p className="form-status">No {activeTab} appointments found.</p>
         ) : null}
 
@@ -183,6 +152,7 @@ export default function MyAppointments() {
             );
           })}
         </div>
+        <PageControls {...page} />
       </section>
 
       {selected ? (

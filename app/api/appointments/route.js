@@ -14,6 +14,8 @@ import { doctorOwnershipFilter, patientOwnershipFilter } from "@/lib/appointment
 import { doctorSessionFilter, getDoctorSessionState } from "@/lib/doctor-access";
 import { DoctorOperationError, doctorTransaction, lockDoctor } from "@/lib/doctor-lifecycle";
 import { canBookDoctor, publicDoctorFilter } from "@/lib/doctor-state";
+import { appointmentPage, dashboardAppointments, doctorPatientPage, historyStatus, publicReviewSummary } from "@/services/appointment-reads";
+import { PageInputError, readPage } from "@/lib/pagination";
 import {
   appointmentStatuses,
   jsonError,
@@ -123,21 +125,8 @@ export async function GET(req) {
     const reviewsDoctor = normalizeText(searchParams.get("reviewsDoctor"));
     if (reviewsDoctor) {
       await connectDB();
-      if (!(await Doctor.exists({ name: reviewsDoctor, ...publicDoctorFilter }))) return NextResponse.json([]);
-      const reviews = await Appointment.find({
-        doctor: reviewsDoctor,
-        status: "completed",
-        rating: { $gte: 1 },
-      })
-        .select("rating review")
-        .sort({ createdAt: -1 })
-        .limit(8)
-        .lean();
-
-      return NextResponse.json(reviews.map((review) => ({
-        name: "Patient",
-        ...pickFields(review, ["rating", "review"]),
-      })));
+      const doctor = await Doctor.findOne({ name: reviewsDoctor, ...publicDoctorFilter }).select("name rating").lean();
+      return NextResponse.json(doctor ? (await publicReviewSummary(doctor)).reviews : []);
     }
 
     const actor = requestedRole(req);
@@ -182,7 +171,23 @@ export async function GET(req) {
       ? { archivedAt: { $exists: false }, ...(requestedEmail && { email: requestedEmail }) }
       : appointmentFilter(actor, session.id);
 
-    const fields = appointmentFields[actor];
+    const view = searchParams.get("view");
+    if (view) {
+      if (view === "dashboard" && (actor === "doctor" || actor === "patient")) {
+        return NextResponse.json(await dashboardAppointments(query, actor, currentClinicClock().date));
+      }
+      if (view === "patients" && actor === "doctor") {
+        const { items, headers } = await doctorPatientPage(query, readPage(searchParams, ["doctor-patients", session.id]));
+        return NextResponse.json(items, { headers });
+      }
+      return jsonError("Invalid appointment view");
+    }
+    const tab = searchParams.get("tab");
+    if (tab) {
+      const status = historyStatus(tab);
+      if (actor !== "patient" || !status) return jsonError("Invalid appointment filter");
+      query.status = status;
+    }
     if (filterDoctorId) {
       if (!mongoose.Types.ObjectId.isValid(filterDoctorId)) return jsonError("Invalid doctor id");
       const doctor = await Doctor.findById(filterDoctorId).select("name email").lean();
@@ -194,15 +199,12 @@ export async function GET(req) {
       if (doctor.email) query.$or.push({ ...missingId, doctorEmail: doctor.email });
       if (doctor.name) query.$or.push({ ...missingId, doctorEmail: { $in: [null, ""] }, doctor: doctor.name });
     }
-    const appointments = await Appointment.find(query).select([...fields, ...(filterDoctorId ? ["doctorId", "archivedAt"] : [])].join(" "))
-      .sort({ createdAt: -1 }).lean();
-
-    return NextResponse.json(appointments.map((appointment) => ({
-      ...pickFields(appointment, fields),
-      ...(filterDoctorId && { legacyDoctorMatch: !appointment.doctorId, archived: Boolean(appointment.archivedAt) }),
-    })),
-      actor === "doctor" ? { headers: { "X-Clinic-Date": currentClinicClock().date } } : undefined);
-  } catch {
+    const page = readPage(searchParams, ["appointments", actor, actor === "admin" ? session.email : session.id, tab, filterDoctorId, requestedEmail]);
+    const { items, headers } = await appointmentPage(query, actor, page, filterDoctorId);
+    if (actor === "doctor") headers["X-Clinic-Date"] = currentClinicClock().date;
+    return NextResponse.json(items, { headers });
+  } catch (error) {
+    if (error instanceof PageInputError) return jsonError(error.message);
     return jsonError("Unable to fetch appointments", 500);
   }
 }

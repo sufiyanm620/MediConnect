@@ -3,8 +3,9 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
+import { LoadError, PageControls, requestJson, useListPage } from "../../components/list-page";
 
 type Appointment = {
   _id: string;
@@ -25,46 +26,23 @@ export default function AdminAppointments() {
 
 function AppointmentsTable() {
   const doctorId = useSearchParams().get("doctorId");
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [loading, setLoading] = useState(true);
+  const page = useListPage<Appointment>(`/api/appointments?${new URLSearchParams({ scope: "admin", ...(doctorId && { doctorId }) })}`);
+  const { items: appointments, loading } = page;
   const [status, setStatus] = useState("");
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setAppointments([]);
-    setStatus("");
-    const query = new URLSearchParams({ scope: "admin", ...(doctorId && { doctorId }) });
-    fetch(`/api/appointments?${query}`, { signal: controller.signal })
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setAppointments(data);
-        } else {
-          setStatus(data.error || "Unable to load appointments.");
-        }
-      })
-      .catch(() => { if (!controller.signal.aborted) setStatus("Unable to load appointments."); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [doctorId]);
-
   const updateAppointment = async (id: string, nextStatus: string, expectedStatus: string) => {
-    const res = await fetch("/api/appointments?scope=admin", {
+    setStatus("");
+    try {
+    await requestJson("/api/appointments?scope=admin", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, status: nextStatus, expectedStatus }),
     });
 
-    if (!res.ok) {
-      const data = await res.json();
-      setStatus(data.error || "Unable to update appointment.");
-      return;
+    page.refresh();
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Unable to update appointment.");
     }
-
-    setAppointments((items) =>
-      items.map((item) => (item._id === id ? { ...item, status: nextStatus } : item))
-    );
   };
 
   return (
@@ -76,6 +54,7 @@ function AppointmentsTable() {
           <h1 className="mb-5 text-2xl font-bold">{doctorId ? "Doctor Appointments" : "All Appointments"}</h1>
           {doctorId && <Link href="/admin/appointments" className="outline-button compact-button mb-4">All appointments</Link>}
           {status ? <p className="form-status error">{status}</p> : null}
+          <LoadError {...page} />
           <div className="table-card">
             <table className="data-table">
               <thead>
@@ -93,14 +72,14 @@ function AppointmentsTable() {
                     <td colSpan={5}>Loading appointments...</td>
                   </tr>
                 ) : null}
-                {!loading && appointments.length === 0 ? (
+                {!loading && !page.error && appointments.length === 0 ? (
                   <tr>
                     <td colSpan={5}>No appointments found.</td>
                   </tr>
                 ) : null}
                 {appointments.map((appointment, index) => (
                     <tr key={appointment._id}>
-                      <td>{index + 1}</td>
+                      <td>{(page.number - 1) * 25 + index + 1}</td>
                       <td>
                         <span className="person-cell">
                           <span className="mini-avatar">
@@ -157,6 +136,7 @@ function AppointmentsTable() {
               </tbody>
             </table>
           </div>
+          <PageControls {...page} />
         </section>
       </div>
     </main>

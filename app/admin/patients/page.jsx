@@ -1,17 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
+import { LoadError, PageControls, useListPage } from "../../components/list-page";
 
 export default function AdminPatientsPage() {
-  const [patients, setPatients] = useState([]);
-
-  useEffect(() => {
-    fetch("/api/users")
-      .then((res) => res.json())
-      .then((data) => setPatients(Array.isArray(data) ? data : []))
-      .catch(() => setPatients([]));
-  }, []);
+  const page = useListPage("/api/users");
+  const patients = page.items;
 
   return (
     <main className="dashboard-shell">
@@ -23,6 +17,7 @@ export default function AdminPatientsPage() {
             <p>Admin control</p>
             <h1>Manage patients</h1>
           </div>
+          <LoadError {...page} />
           <div className="table-card">
             <table className="data-table">
               <thead>
@@ -34,14 +29,14 @@ export default function AdminPatientsPage() {
                 </tr>
               </thead>
               <tbody>
-                {patients.length === 0 ? (
+                {!page.error && patients.length === 0 ? (
                   <tr>
-                    <td colSpan={4}>No patients found.</td>
+                    <td colSpan={4}>{page.loading ? "Loading patients..." : "No patients found."}</td>
                   </tr>
                 ) : null}
                 {patients.map((patient, index) => (
                   <tr key={patient._id || patient.email}>
-                    <td>{index + 1}</td>
+                    <td>{(page.number - 1) * 25 + index + 1}</td>
                     <td>{patient.name}</td>
                     <td>{patient.email}</td>
                     <td><span className="status-pill">Active</span></td>
@@ -50,6 +45,7 @@ export default function AdminPatientsPage() {
               </tbody>
             </table>
           </div>
+          <PageControls {...page} />
         </section>
       </div>
     </main>

@@ -12,6 +12,8 @@ import { promisify } from "node:util";
 import { MongoClient, ObjectId } from "mongodb";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
+import { doctorResponse, doctorStateFields, publicDoctorFields } from "../lib/response-fields.js";
+import { patientOwnershipFilter } from "../lib/appointment-ownership.js";
 import { after, before, test } from "node:test";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
@@ -157,8 +159,9 @@ function request(path, { method = "GET", body, cookie, base = baseUrl, origin = 
 }
 
 async function read(response, status) {
-  assert.equal(response.status, status);
-  return response.json();
+  const data = await response.json();
+  assert.equal(response.status, status, data?.error);
+  return data;
 }
 
 async function signIn(path, account, expectedCookie, method = "POST") {
@@ -771,6 +774,127 @@ test("doctor lifecycle restricts discovery, profiles, bookings and administratio
     assert.deepEqual(audit.suspend.newState, { ...audit.suspend.previousState, account: "suspended" });
   } finally {
     await changes?.close();
+    await client.close();
+  }
+});
+
+test("bounded pages are stable and dashboard totals cover every matching appointment", async (t) => {
+  const client = new MongoClient(databaseUri, { directConnection: true });
+  try {
+    const db = client.db();
+    const tie = new Date("2024-01-02T00:00:00.000Z");
+    const seed = Array.from({ length: 300 }, (_, index) => ({
+      name: `Dr. Synthetic Page ${index}`, slug: `synthetic-page-${index}`, specialization: "Synthetic Specialty",
+      fees: `INR ${10 + index}`, image: index === 0 ? "/imagegroup.avif" : "/doctor.png",
+      ...(index < 298 && { createdAt: tie }), ...(index === 299 && { verificationStatus: "pending" }),
+    }));
+    await db.collection("doctors").insertMany(seed);
+    const filter = "limit=17&q=DR.+synthetic+page&specialty=Synthetic+Specialty";
+    const directory = `/api/doctors?${filter}`;
+    const allIds = new Set();
+    let firstBytes;
+    let cursor;
+    let iterations = 0;
+    do {
+      const response = await request(`${directory}${cursor ? `&after=${encodeURIComponent(cursor)}` : ""}`);
+      assert.equal(response.status, 200);
+      const payload = await response.text();
+      firstBytes ??= Buffer.byteLength(payload);
+      const page = JSON.parse(payload);
+      assert.ok(page.length <= 17);
+      for (const row of page) {
+        assert.equal(row.specialization, "Synthetic Specialty");
+        assert.ok(!allIds.has(row._id));
+        allIds.add(row._id);
+      }
+      cursor = response.headers.get("x-next-cursor");
+      assert.ok(++iterations <= 20);
+    } while (cursor);
+    assert.equal(allIds.size, 299);
+    const oldRows = await db.collection("doctors").find({
+      specialization: "Synthetic Specialty", verificationStatus: { $exists: false },
+    }).project(Object.fromEntries([...publicDoctorFields, ...doctorStateFields].map((key) => [key, 1])))
+      .sort({ createdAt: -1, name: 1 }).toArray();
+    const oldBytes = Buffer.byteLength(JSON.stringify(oldRows.map((row) => doctorResponse(row))));
+    t.diagnostic(`directory JSON bytes (uncompressed; prior serialization of same matching rows): ${oldBytes} -> ${firstBytes}`);
+    assert.ok(firstBytes < oldBytes / 5);
+    const sorted = await request(`/api/doctors?${filter}&sort=fees`);
+    const ordered = await read(sorted, 200);
+    assert.equal(ordered[0].fees, "INR 10");
+    const feeCursor = sorted.headers.get("x-next-cursor");
+    assert.equal((await read(await request(`/api/doctors?${filter}&sort=fees&after=${feeCursor}`), 200))[0].fees, "INR 27");
+    await read(await request(`/api/doctors?${filter}&sort=experience&after=${feeCursor}`), 400);
+    await read(await request("/api/doctors?limit=51"), 400);
+    await read(await request("/api/admin/doctors?limit=2"), 401);
+    await read(await request("/api/users?limit=2"), 401);
+    for (const scope of ["patient", "doctor", "admin"]) await read(await request(`/api/appointments?scope=${scope}&limit=2`), 401);
+    const p = { ...patient, email: "paging-patient@example.test" };
+    await read(await request("/api/users", { method: "POST", body: p }), 201);
+    const cookie = await signIn("/api/users", p, "patientToken", "PUT");
+    const profile = await read(await request("/api/profile", { cookie }), 200);
+    const doctorCookie = await signIn("/api/doctors/login", doctor, "doctorToken");
+    const d = await read(await request("/api/doctors/me", { cookie: doctorCookie }), 200);
+    const adminCookie = await signIn("/api/admin/login", admin, "adminToken");
+    for (const path of ["/api/admin/doctors", "/api/users", "/api/appointments?scope=admin"]) {
+      const response = await request(`${path}${path.includes("?") ? "&" : "?"}limit=1`, { cookie: adminCookie });
+      assert.equal((await read(response, 200)).length, 1);
+      assert.match(response.headers.get("cache-control"), /private, no-store/);
+      assert.ok(response.headers.get("x-next-cursor"));
+    }
+    const before = await read(await request("/api/appointments?scope=doctor&view=dashboard", { cookie: doctorCookie }), 200);
+    const byDoctor = { doctor: doctor.name, doctorId: d._id, status: "completed", email: p.email, name: p.name,
+      date: "2024-01-04", time: "09:00 AM", fees: "INR 123.50", rating: 3, createdAt: tie };
+    await db.collection("appointments").insertMany(Array.from({ length: 33 }, (_, index) => ({ ...byDoctor,
+      ...(index === 32 ? { userId: profile._id } : { patientId: profile._id }),
+      paymentStatus: index < 2 ? "paid" : "unpaid",
+    })));
+    await db.collection("appointments").insertOne({ ...byDoctor, doctorId: String(new ObjectId()),
+      patientId: profile._id, userId: String(new ObjectId()), rating: 1 });
+    const list = await request("/api/appointments?scope=patient&tab=completed&limit=2", { cookie });
+    const first = await read(list, 200);
+    assert.equal(first.length, 2);
+    const next = await read(await request(`/api/appointments?scope=patient&tab=completed&limit=2&after=${list.headers.get("x-next-cursor")}`, { cookie }), 200);
+    assert.ok(next.every((row) => !first.some(({ _id }) => _id === row._id)));
+    const patientStats = await read(await request("/api/appointments?scope=patient&view=dashboard", { cookie }), 200);
+    assert.deepEqual(patientStats.metrics, { appointments: 33, completed: 33, upcoming: 0 });
+    const after = await read(await request("/api/appointments?scope=doctor&view=dashboard", { cookie: doctorCookie }), 200);
+    assert.equal(after.metrics.appointments, before.metrics.appointments + 33);
+    assert.ok(after.metrics.billed.includes("INR 4,075.5"));
+    assert.ok(after.metrics.collected.includes("INR 247"));
+    const details = await read(await request("/api/doctors/smoke-doctor?details=1"), 200);
+    assert.ok(details.rating > 3 && details.rating < 3.1);
+    assert.equal(details.reviews.length, 8);
+
+    const bench = client.db("mediconnect_smoke_explain");
+    const doctors = bench.collection("doctors");
+    const appointments = bench.collection("appointments");
+    const collectionOrder = { createdAt: -1, _id: -1 };
+    await doctors.insertMany(Array.from({ length: 4000 }, (_, index) => ({
+      availability: "Available", specialization: index % 10 === 0 ? "Cardiology" : "Dermatologist", name: `Doctor ${index}`, createdAt: tie,
+    })));
+    await appointments.insertMany(Array.from({ length: 6000 }, (_, index) => ({
+      ...(index % 3 ? { patientId: String(index % 50) } : { userId: String(index % 50) }),
+      doctorId: String(index % 40), status: "pending", createdAt: tie,
+    })));
+    await doctors.createIndex({ availability: 1 });
+    await appointments.createIndex({ patientId: 1, createdAt: -1 });
+    const card = { specialization: "Cardiology", availability: { $ne: "Blocked" } };
+    const owned = patientOwnershipFilter("1");
+    const report = async (cursor) => {
+      const { executionStats: s } = await cursor.explain("executionStats");
+      return { returned: s.nReturned, docs: s.totalDocsExamined, keys: s.totalKeysExamined, ms: s.executionTimeMillis };
+    };
+    const oldDoctor = await report(doctors.find(card).sort({ createdAt: -1, name: 1 }));
+    const oldPatient = await report(appointments.find(owned).sort({ createdAt: -1 }));
+    await doctors.createIndex({ specialization: 1, ...collectionOrder });
+    await appointments.createIndex({ patientId: 1, ...collectionOrder });
+    await appointments.createIndex({ userId: 1, ...collectionOrder });
+    const newDoctor = await report(doctors.find(card).sort(collectionOrder).limit(26));
+    const newPatient = await report(appointments.find(owned).sort(collectionOrder).limit(26));
+    t.diagnostic(`explain doctors ${JSON.stringify(oldDoctor)} -> ${JSON.stringify(newDoctor)}`);
+    t.diagnostic(`explain patient history ${JSON.stringify(oldPatient)} -> ${JSON.stringify(newPatient)}`);
+    assert.ok(newDoctor.docs < oldDoctor.docs && newPatient.docs < oldPatient.docs);
+  } finally {
     await client.close();
   }
 });

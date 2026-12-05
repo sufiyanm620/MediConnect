@@ -61,6 +61,30 @@ uses a MongoDB change stream to confirm booking and suspension commit order.
 
 The booking slot migration is dry-run by default. See the audit procedure below.
 
+## Lists and dashboards
+
+- `GET /api/doctors`, `/api/admin/doctors`, `/api/users`, and appointment history
+  requests keep their array responses. They return up to 25 rows by default
+  (`limit=1` through `limit=50`), with an `X-Next-Cursor` header when more rows
+  exist. Pass that value as `after` with the same search, sort, filter, and
+  role. Do not concatenate pages across different filters.
+- The default list order is creation date and `_id`, newest first. `_id`
+  breaks ties, including records without a creation timestamp. Pagination
+  is not a point-in-time snapshot: changing a record's filters or sort keys
+  between reads can move it. Stable rows are not skipped by a new insertion
+  ahead of the current cursor.
+- Doctor discovery supports `q`, `specialty`, and `sort` (`recommended`,
+  `fees`, `experience`). Legacy fee strings are not rewritten. Text search
+  and computed sorts are bounded in output but can still scan matching rows.
+- Appointment dashboards use `view=dashboard` to return role-scoped totals
+  and bounded recent lists. Paid and unpaid fee snapshots remain distinct.
+  Public profiles use `details=1` for related doctors and aggregate review
+  ratings without exposing patient identities.
+- The MongoDB client is reused per warm application instance. The pool starts
+  with zero idle connections and caps at 15 per server by default. Set
+  `MONGODB_MAX_POOL_SIZE` between 1 and 100 only after sizing for the database
+  connection limit and the number of concurrent app instances.
+
 ## Authentication
 
 - Browser logins set an HttpOnly cookie for the chosen role. The session endpoint

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
 import Footer from "../components/Footer";
 import Navbar from "../components/navbar";
+import { LoadError, useJsonResource } from "../components/list-page";
 
 type Appointment = {
   _id: string;
@@ -20,38 +20,9 @@ type Profile = {
 };
 
 export default function PatientDashboard() {
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [status, setStatus] = useState("");
-
-  useEffect(() => {
-    Promise.all([
-      fetch("/api/profile").then((res) => res.json()),
-      fetch("/api/appointments?scope=patient").then((res) => res.json()),
-    ])
-      .then(([profileData, appointmentData]) => {
-        if (profileData.error) {
-          setStatus(profileData.error);
-          return;
-        }
-
-        setProfile(profileData);
-        setAppointments(Array.isArray(appointmentData) ? appointmentData : []);
-      })
-      .catch(() => setStatus("Unable to load dashboard."))
-      .finally(() => setLoading(false));
-  }, []);
-
-  const upcoming = useMemo(
-    () => appointments.filter((item) => !["cancelled", "rejected", "completed"].includes(item.status)),
-    [appointments]
-  );
-  const completed = useMemo(
-    () => appointments.filter((item) => item.status === "completed"),
-    [appointments]
-  );
-  const recent = useMemo(() => appointments.slice(0, 5), [appointments]);
+  const profile = useJsonResource<Profile>("/api/profile");
+  const dashboard = useJsonResource<{ metrics: { appointments: number; completed: number; upcoming: number }; upcoming: Appointment[]; recent: Appointment[] }>("/api/appointments?scope=patient&view=dashboard");
+  const { metrics, upcoming = [], recent = [] } = dashboard.data || {};
 
   return (
     <main>
@@ -61,27 +32,27 @@ export default function PatientDashboard() {
           <p>Patient workspace</p>
           <h1>Dashboard</h1>
         </div>
-        {status ? <p className="form-status error">{status}</p> : null}
-        {loading ? <p className="form-status">Loading dashboard...</p> : null}
+        <LoadError {...dashboard} />
+        {dashboard.loading ? <p className="form-status">Loading dashboard...</p> : null}
         <div className="metric-grid">
           <article className="metric-card">
             <span className="metric-icon">A</span>
-            <div><strong>{appointments.length}</strong><span>Total appointments</span></div>
+            <div><strong>{metrics?.appointments ?? "-"}</strong><span>Total appointments</span></div>
           </article>
           <article className="metric-card">
             <span className="metric-icon">✓</span>
-            <div><strong>{completed.length}</strong><span>Completed</span></div>
+            <div><strong>{metrics?.completed ?? "-"}</strong><span>Completed</span></div>
           </article>
           <article className="metric-card">
             <span className="metric-icon">U</span>
-            <div><strong>{upcoming.length}</strong><span>Upcoming</span></div>
+            <div><strong>{metrics?.upcoming ?? "-"}</strong><span>Upcoming</span></div>
           </article>
         </div>
         <section className="panel-card mt-6">
           <div className="panel-title">Upcoming appointments</div>
           <div className="booking-list">
-            {upcoming.length === 0 ? <p className="p-6">No upcoming appointments.</p> : null}
-            {upcoming.slice(0, 5).map((appointment) => (
+            {dashboard.data && upcoming.length === 0 ? <p className="p-6">No upcoming appointments.</p> : null}
+            {upcoming.map((appointment) => (
               <article className="booking-row" key={appointment._id}>
                 <div>
                   <strong>{appointment.doctor}</strong>
@@ -95,7 +66,7 @@ export default function PatientDashboard() {
         <section className="panel-card mt-6">
           <div className="panel-title">Recent appointments</div>
           <div className="booking-list">
-            {!loading && recent.length === 0 ? <p className="p-6">No recent appointments.</p> : null}
+            {dashboard.data && recent.length === 0 ? <p className="p-6">No recent appointments.</p> : null}
             {recent.map((appointment) => (
               <article className="booking-row" key={appointment._id}>
                 <div>
@@ -109,7 +80,8 @@ export default function PatientDashboard() {
         </section>
         <section className="panel-card mt-6">
           <div className="panel-title">Profile summary</div>
-          <p className="p-6">{profile?.medicalHistory || "No medical history added yet."}</p>
+          <LoadError {...profile} />
+          {!profile.error && <p className="p-6">{profile.loading ? "Loading profile..." : profile.data?.medicalHistory || "No medical history added yet."}</p>}
         </section>
       </section>
       <Footer />

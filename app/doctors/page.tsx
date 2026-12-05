@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import DoctorCard from "../components/doctor-card";
 import Footer from "../components/Footer";
 import Navbar from "../components/navbar";
 import { specialties, type Doctor } from "../../lib/doctors";
+import { LoadError, PageControls, useListPage } from "../components/list-page";
 
 type DoctorSearchItem = Doctor & {
   _id?: string;
@@ -14,61 +15,21 @@ type DoctorSearchItem = Doctor & {
   source?: string;
 };
 
-function normalizeSearch(value: string) {
-  return value
-    .toLowerCase()
-    .replace(/\bdr\b\.?/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
 export default function DoctorsPage() {
-  const [allDoctors, setAllDoctors] = useState<DoctorSearchItem[]>([]);
   const [active, setActive] = useState("All");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("recommended");
+  const [term, setTerm] = useState("");
 
   useEffect(() => {
-    fetch("/api/doctors")
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setAllDoctors(data);
-        }
-      })
-      .catch(() => setAllDoctors([]));
-  }, []);
-
-  const specialtyOptions = useMemo(
-    () => ["All", ...Array.from(new Set([...specialties, ...allDoctors.map((doctor) => doctor.specialization)]))],
-    [allDoctors]
-  );
-  const normalizedQuery = normalizeSearch(query);
-  const filteredDoctors = [...allDoctors]
-    .filter((doctor) => active === "All" || doctor.specialization === active)
-    .filter((doctor) => {
-      if (!normalizedQuery) return true;
-
-      return normalizeSearch([
-        doctor.name,
-        doctor.specialization,
-        doctor.location,
-        doctor.city,
-        doctor.about,
-        doctor.focus,
-      ].join(" ")).includes(normalizedQuery);
-    })
-    .sort((a, b) => {
-      if (sort === "fees") {
-        return Number(a.fees.replace(/\D/g, "")) - Number(b.fees.replace(/\D/g, ""));
-      }
-
-      if (sort === "experience") {
-        return b.experience - a.experience;
-      }
-
-      return 0;
-    });
+    const timer = setTimeout(() => setTerm(query.trim()), 200);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const params = new URLSearchParams({ sort, q: term, limit: "18", ...(active !== "All" && { specialty: active }) });
+  const page = useListPage<DoctorSearchItem>(`/api/doctors?${params}`);
+  const searching = term !== query.trim();
+  const facets = useListPage<DoctorSearchItem>("/api/doctors?facets=1&limit=1");
+  const specialtyOptions = [...new Set([...specialties, ...facets.specialties || []])];
 
   return (
     <main>
@@ -84,6 +45,7 @@ export default function DoctorsPage() {
             <span>Search doctors</span>
             <input
               value={query}
+              maxLength={100}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search by name, city, or specialization"
             />
@@ -107,7 +69,7 @@ export default function DoctorsPage() {
             >
               All
             </button>
-            {specialtyOptions.filter((specialty) => specialty !== "All").map((specialty) => (
+            {specialtyOptions.map((specialty) => (
               <button
                 key={specialty}
                 className={`outline-button justify-start rounded-md ${active === specialty ? "bg-[#eef2ff]" : ""}`}
@@ -119,14 +81,19 @@ export default function DoctorsPage() {
             ))}
           </aside>
 
+          <div>
+          <LoadError {...page} />
           <div className="doctor-grid">
-            {filteredDoctors.length === 0 ? <p className="form-status">No doctors match your filters.</p> : null}
-            {filteredDoctors.map((doctor) => (
+            {page.loading || searching ? <p className="form-status" role="status">Loading doctors...</p> : null}
+            {!searching && !page.loading && !page.error && page.items.length === 0 ? <p className="form-status">No doctors match your filters.</p> : null}
+            {!searching && page.items.map((doctor) => (
               <DoctorCard
                 key={doctor._id || doctor.slug}
                 doctor={{ ...doctor, source: doctor.source || "featured" }}
               />
             ))}
+          </div>
+          <PageControls {...page} loading={page.loading || searching} />
           </div>
         </div>
       </section>

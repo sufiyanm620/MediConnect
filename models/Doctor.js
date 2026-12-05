@@ -30,5 +30,7 @@ const DoctorSchema = new mongoose.Schema(
 );
 
 DoctorSchema.index({ availability: 1 });
+DoctorSchema.index({ createdAt: -1, _id: -1 });
+DoctorSchema.index({ specialization: 1, createdAt: -1, _id: -1 });
 
 export default mongoose.models.Doctor || mongoose.model("Doctor", DoctorSchema);

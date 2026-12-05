@@ -36,9 +36,9 @@ export default function HomePage() {
   const [topDoctors, setTopDoctors] = useState<Doctor[]>([]);
 
   useEffect(() => {
-    fetch("/api/doctors")
+    fetch("/api/doctors?limit=10")
       .then((res) => res.json())
-      .then((data) => setTopDoctors(Array.isArray(data) ? data.slice(0, 10) : []))
+      .then((data) => setTopDoctors(Array.isArray(data) ? data : []))
       .catch(() => setTopDoctors([]));
   }, []);
 

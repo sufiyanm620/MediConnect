@@ -30,9 +30,14 @@ export async function connectDB() {
   }
 
   if (!cached.promise) {
+    const configuredPool = Number(process.env.MONGODB_MAX_POOL_SIZE ?? 15);
     cached.promise = mongoose.connect(MONGODB_URI, {
       bufferCommands: false,
       serverSelectionTimeoutMS: 10000,
+      maxPoolSize: Number.isInteger(configuredPool) && configuredPool >= 1 && configuredPool <= 100 ? configuredPool : 15,
+      minPoolSize: 0,
+      maxIdleTimeMS: 60000,
+      waitQueueTimeoutMS: 3000,
     });
   }
 

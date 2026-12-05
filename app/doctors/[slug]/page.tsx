@@ -3,12 +3,12 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
 import DoctorCard from "../../components/doctor-card";
 import Footer from "../../components/Footer";
 import Navbar from "../../components/navbar";
 import type { Doctor } from "../../../lib/doctors";
 import { verificationLabel } from "../../../lib/doctor-state";
+import { LoadError, useJsonResource } from "../../components/list-page";
 
 type Review = {
   name: string;
@@ -18,43 +18,16 @@ type Review = {
 
 export default function DoctorProfile() {
   const params = useParams<{ slug: string }>();
-  const [doctor, setDoctor] = useState<Doctor | null>(null);
-  const [allDoctors, setAllDoctors] = useState<Doctor[]>([]);
-  const [reviews, setReviews] = useState<Review[]>([]);
-
-  useEffect(() => {
-    fetch(`/api/doctors/${params.slug}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (!data.error) {
-          setDoctor(data);
-        }
-      })
-      .catch(() => setDoctor(null));
-  }, [params.slug]);
-
-  useEffect(() => {
-    fetch("/api/doctors")
-      .then((res) => res.json())
-      .then((data) => setAllDoctors(Array.isArray(data) ? data : []))
-      .catch(() => setAllDoctors([]));
-  }, []);
-
-  useEffect(() => {
-    if (!doctor?.name) return;
-
-    fetch(`/api/appointments?reviewsDoctor=${encodeURIComponent(doctor.name)}`)
-      .then((res) => res.json())
-      .then((data) => setReviews(Array.isArray(data) ? data : []))
-      .catch(() => setReviews([]));
-  }, [doctor?.name]);
+  const profile = useJsonResource<Doctor & { related: Doctor[]; reviews: Review[] }>(`/api/doctors/${encodeURIComponent(params.slug)}?details=1`);
+  const doctor = profile.data;
 
   if (!doctor) {
     return (
       <main>
         <Navbar />
         <section className="page-shell section-block">
-          <h1 className="text-3xl font-bold">Doctor not found</h1>
+          <h1 className="text-3xl font-bold">{profile.loading ? "Loading doctor..." : profile.error === "Doctor not found" ? "Doctor not found" : "Unable to load doctor"}</h1>
+          {profile.error !== "Doctor not found" && <LoadError {...profile} />}
           <Link href="/doctors" className="primary-button mt-6">
             Back to doctors
           </Link>
@@ -63,13 +36,8 @@ export default function DoctorProfile() {
     );
   }
 
-  const related = allDoctors
-    .filter((entry) => entry.specialization === doctor.specialization && entry.slug !== doctor.slug)
-    .slice(0, 5);
-  const averageRating =
-    reviews.length > 0
-      ? (reviews.reduce((total, item) => total + Number(item.rating || 0), 0) / reviews.length).toFixed(1)
-      : doctor.rating;
+  const { related, reviews } = doctor;
+  const averageRating = doctor.rating == null ? "-" : Number(doctor.rating).toFixed(1);
   const initials = doctor.name
     .split(" ")
     .filter(Boolean)

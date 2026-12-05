@@ -7,6 +7,8 @@ import Doctor from "@/models/Doctor";
 import { getAdminRequestSession } from "@/lib/admin-auth";
 import { availabilityOptions, changeDoctorState, DoctorOperationError, lifecycleActions } from "@/lib/doctor-lifecycle";
 import { publicDoctorFilter } from "@/lib/doctor-state";
+import { listDoctors } from "@/services/doctor-directory";
+import { publicReviewSummary } from "@/services/appointment-reads";
 import {
   cleanObject,
   jsonError,
@@ -32,7 +34,7 @@ const editableFields = [
 ];
 
 
-export async function GET(_req, { params }) {
+export async function GET(req, { params }) {
   try {
     const { id } = await params;
 
@@ -46,6 +48,13 @@ export async function GET(_req, { params }) {
       return jsonError("Doctor not found", 404);
     }
 
+    if (new URL(req.url).searchParams.get("details") === "1") {
+      const [{ items }, summary] = await Promise.all([
+        listDoctors(new URLSearchParams({ specialty: doctor.specialization, omit: doctor.slug || "", limit: "6" })),
+        publicReviewSummary(doctor),
+      ]);
+      return NextResponse.json({ ...doctorResponse(doctor), ...summary, related: items.filter(({ _id }) => _id !== String(doctor._id)).slice(0, 5) });
+    }
     return NextResponse.json(doctorResponse(doctor));
   } catch {
     return jsonError("Unable to fetch doctor", 500);

@@ -2,31 +2,19 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
 import { verificationLabel } from "../../../lib/doctor-state";
+import { LoadError, PageControls, useListPage } from "../../components/list-page";
 
 const labels = { verify: "Verify", suspend: "Suspend", reinstate: "Reinstate", archive: "Archive" };
 
 export default function DoctorList() {
-  const [doctors, setDoctors] = useState([]);
+  const page = useListPage("/api/admin/doctors");
   const [status, setStatus] = useState({ type: "", message: "" });
   const [pending, setPending] = useState(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    fetch("/api/admin/doctors")
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setDoctors(data);
-        } else {
-          setStatus({ type: "error", message: data.error || "Unable to load doctors." });
-        }
-      })
-      .catch(() => setStatus({ type: "error", message: "Unable to load doctors." }));
-  }, []);
 
   const updateDoctor = async (doctor, body) => {
     setBusy(true);
@@ -39,7 +27,7 @@ export default function DoctorList() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Unable to update doctor.");
-      setDoctors((items) => items.map((item) => item._id === doctor._id ? { ...item, ...data.doctor } : item));
+      page.refresh();
       setPending(null);
       setStatus({ type: "success", message: `${doctor.name} updated.` });
     } catch (error) {
@@ -58,8 +46,10 @@ export default function DoctorList() {
           {status.message ? (
             <p className={`form-status ${status.type}`}>{status.message}</p>
           ) : null}
+          <LoadError {...page} />
+          {!page.error && !page.items.length && <p className="form-status">{page.loading ? "Loading doctors..." : "No doctors found."}</p>}
           <div className="doctor-admin-grid">
-            {doctors.map((doctor) => (
+            {page.items.map((doctor) => (
               <article className="doctor-admin-card" key={doctor._id}>
                 <Image src={doctor.image || "/doctor.png"} alt={doctor.name} width={320} height={260} unoptimized={doctor.image?.startsWith("http")} />
                 <div>
@@ -108,6 +98,7 @@ export default function DoctorList() {
               </article>
             ))}
           </div>
+          <PageControls {...page} />
         </section>
       </div>
     </main>
