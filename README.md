@@ -131,3 +131,30 @@ Point `BOOKING_AUDIT_URI` at an isolated, credentials-free MongoDB instance on
 - Repeat the dry run and verify the record counts and index after each batch.
   The current tool stops after 100,000 scanned records. Larger datasets need
   a separately reviewed rehearsal plan.
+
+## Doctor lifecycle proposal (approval pending)
+
+Keep professional verification, account access, and booking availability
+separate. Proposed state fields have no defaults for existing documents.
+
+| Account | Public directory and profile | Doctor sign-in | New bookings |
+| --- | --- | --- | --- |
+| Legacy, no verification record | Keep existing visibility and show “Verification not recorded” | Keep existing access | Keep existing availability rules |
+| New, pending verification | Exclude from public discovery | Allow restricted access to the doctor’s own profile and status | Block |
+| Verified and active | Show a verified badge where the profile is public | Allow | Allow when appointment availability has an open slot |
+| Suspended or archived | Exclude from public discovery | Block sign-in and deny existing sessions on protected requests | Block |
+
+Use an admin-only directory that includes every state. Verify, suspend, restore,
+and archive through explicit admin actions with an audit trail and no deleted
+records. Booking availability remains a separate control. Existing appointments
+retain their snapshots and remain accessible to authorized patients and admins.
+The doctor access check belongs in every doctor API as well as middleware so an
+old token cannot bypass suspension. Coordinate booking and suspension through
+a shared doctor write in a MongoDB transaction when replica-set support is
+confirmed, and test the race before enabling the controls.
+
+No legacy batch classification is proposed. The approval decision is whether
+legacy doctors retain booking access while their verification is unrecorded.
+Before activation, use synthetic fixtures to test every row above, unauthorized
+verification requests, suspension with an existing session, and archival
+without any loss of history.
