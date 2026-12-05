@@ -1,11 +1,11 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
 import { verificationLabel } from "../../../lib/doctor-state";
 import { LoadError, PageControls, useListPage } from "../../components/list-page";
+import { ProfilePhoto } from "../../components/profile-photo";
 
 const labels = { verify: "Verify", suspend: "Suspend", reinstate: "Reinstate", archive: "Archive" };
 
@@ -51,7 +51,7 @@ export default function DoctorList() {
           <div className="doctor-admin-grid">
             {page.items.map((doctor) => (
               <article className="doctor-admin-card" key={doctor._id}>
-                <Image src={doctor.image || "/doctor.png"} alt={doctor.name} width={320} height={260} unoptimized={doctor.image?.startsWith("http")} />
+                <ProfilePhoto src={doctor.image} alt={doctor.name} width={320} height={260} />
                 <div>
                   <h3>{doctor.name}</h3>
                   <p>{doctor.specialization}</p>

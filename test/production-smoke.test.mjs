@@ -12,6 +12,7 @@ import { promisify } from "node:util";
 import { MongoClient, ObjectId } from "mongodb";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
+import sharp from "sharp";
 import { doctorResponse, doctorStateFields, publicDoctorFields } from "../lib/response-fields.js";
 import { patientOwnershipFilter } from "../lib/appointment-ownership.js";
 import { after, before, test } from "node:test";
@@ -923,4 +924,25 @@ test("mutation validation rejects unsafe shapes without changing protected field
   for (const path of ["/api/auth/login", "/api/doctors/login", "/api/admin/login"]) {
     await read(await request(path, { method: "POST", body: { email: { $ne: null }, password: "synthetic" } }), 400);
   }
+});
+
+test("profile image uploads require the expected session and reject unsafe requests", async () => {
+  const p = { ...patient, email: "image-patient@example.test" };
+  await read(await request("/api/users", { method: "POST", body: p }), 201);
+  const cookie = await signIn("/api/users", p, "patientToken", "PUT");
+  const path = "/api/profile/image?role=patient";
+  const post = (data, type, session, origin = baseUrl, url = path) => fetch(new URL(url, baseUrl), {
+    method: "POST", body: data, headers: { "Content-Type": type, Origin: origin, ...(session && { Cookie: session }) },
+  });
+  await read(await post("not an image", "image/png"), 401);
+  await read(await post("not an image", "image/png", cookie, baseUrl, "/api/profile/image?role=doctor"), 401);
+  await read(await post("<svg/>", "image/svg+xml", cookie), 415);
+  await read(await post("not an image", "image/png", cookie, "https://outside.example.test"), 403);
+  await read(await post("not an image", "image/png", cookie), 400);
+  await read(await post(Buffer.alloc(3 * 1024 * 1024 + 1), "image/png", cookie), 413);
+  const valid = await sharp({ create: { width: 16, height: 16, channels: 3, background: "#aabbcc" } }).png().toBuffer();
+  const unavailable = await read(await post(valid, "image/png", cookie), 503);
+  assert.deepEqual(Object.keys(unavailable), ["error"]);
+  await read(await request("/api/profile", { method: "PATCH", cookie, body: { image: "javascript:void(0)" } }), 400);
+  assert.ok((await request("/imagegroup.avif")).ok);
 });

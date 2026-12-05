@@ -1,7 +1,7 @@
-import Image from "next/image";
 import Link from "next/link";
 import type { Doctor } from "../../lib/doctors";
 import { verificationLabel } from "../../lib/doctor-state";
+import { ProfilePhoto } from "./profile-photo";
 
 type DoctorCardProps = Doctor & {
   _id?: string;
@@ -14,12 +14,11 @@ export default function DoctorCard({ doctor }: { doctor: DoctorCardProps }) {
   return (
     <Link href={`/doctors/${doctor.slug || doctor._id}`} className="doctor-card">
       <div className="doctor-card-image">
-        <Image
+        <ProfilePhoto
           src={doctor.image || "/doctor.png"}
           alt={doctor.name}
           width={320}
           height={240}
-          unoptimized={Boolean(doctor.image?.startsWith("http"))}
         />
       </div>
       <div className="doctor-card-body">

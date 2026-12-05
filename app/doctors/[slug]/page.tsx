@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import DoctorCard from "../../components/doctor-card";
@@ -9,6 +8,7 @@ import Navbar from "../../components/navbar";
 import type { Doctor } from "../../../lib/doctors";
 import { verificationLabel } from "../../../lib/doctor-state";
 import { LoadError, useJsonResource } from "../../components/list-page";
+import { ProfilePhoto } from "../../components/profile-photo";
 
 type Review = {
   name: string;
@@ -54,13 +54,12 @@ export default function DoctorProfile() {
         <div className="profile-layout">
           <div className="profile-photo-panel">
             {doctor.image ? (
-              <Image
+              <ProfilePhoto
                 src={doctor.image}
                 alt={doctor.name}
                 width={420}
                 height={520}
                 priority
-                unoptimized={Boolean(doctor.image.startsWith("http"))}
               />
             ) : (
               <div className="doctor-initials-avatar">{initials}</div>

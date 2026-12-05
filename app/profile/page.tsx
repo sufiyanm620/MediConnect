@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import Image from "next/image";
 import toast from "react-hot-toast";
 import Footer from "../components/Footer";
 import Navbar from "../components/navbar";
+import { ProfilePhoto, useProfilePhoto } from "../components/profile-photo";
 
 type ProfileForm = {
   name: string;
@@ -38,7 +38,7 @@ export default function PatientProfilePage() {
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [preview, setPreview] = useState("");
+  const photo = useProfilePhoto("patient");
   const [savedImage, setSavedImage] = useState("");
   const [status, setStatus] = useState({ type: "", message: "" });
 
@@ -81,35 +81,6 @@ export default function PatientProfilePage() {
     setForm((current) => ({ ...current, [key]: value }));
   };
 
-  const handleImage = async (file?: File) => {
-    if (!file) return;
-
-    setPreview(URL.createObjectURL(file));
-    const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-    const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-
-    if (!cloudName || !uploadPreset) return;
-
-    const data = new FormData();
-    data.append("file", file);
-    data.append("upload_preset", uploadPreset);
-
-    try {
-      const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-        method: "POST",
-        body: data,
-      });
-      const uploaded = await res.json();
-
-      if (uploaded.secure_url) {
-        updateField("image", uploaded.secure_url);
-        setPreview(uploaded.secure_url);
-      }
-    } catch {
-      toast.error("Image preview ready. Cloud upload skipped.");
-    }
-  };
-
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSaving(true);
@@ -135,7 +106,7 @@ export default function PatientProfilePage() {
     setStatus({ type: "success", message: "Profile updated." });
     setOriginal(form);
     setSavedImage(data.profile?.image || form.image);
-    setPreview("");
+    photo.clearPreview();
     toast.success("Profile updated.", { id: toastId });
     } catch {
       setStatus({ type: "error", message: "Unable to save profile. Please try again." });
@@ -167,27 +138,26 @@ export default function PatientProfilePage() {
         <div className="profile-layout items-start">
           <div className="glass-card profile-upload-card">
             {savedImage ? (
-              <Image
+              <ProfilePhoto
                 src={savedImage}
                 alt={form.name || "Profile"}
                 width={128}
                 height={128}
                 className="h-32 w-32 rounded-full object-cover"
-                unoptimized={Boolean(savedImage.startsWith("http"))}
               />
             ) : (
               <div className="profile-orb">{initials}</div>
             )}
-            {preview ? (
+            {photo.preview ? (
               <div className="text-center text-sm text-[#9fb0c7]">
                 <span>Preview ready</span>
-                <Image
-                  src={preview}
+                <ProfilePhoto
+                  src={photo.preview}
+                  allowPreview
                   alt="Profile preview"
                   width={72}
                   height={72}
                   className="mx-auto mt-2 h-[72px] w-[72px] rounded-full object-cover"
-                  unoptimized={Boolean(preview.startsWith("blob:") || preview.startsWith("http"))}
                 />
               </div>
             ) : null}
@@ -196,10 +166,13 @@ export default function PatientProfilePage() {
               <input
                 className="hidden"
                 type="file"
-                accept="image/*"
-                onChange={(event) => handleImage(event.target.files?.[0])}
+                accept="image/jpeg,image/png,image/webp"
+                disabled={saving}
+                onChange={(event) => { void photo.upload(event.target.files?.[0], (url) => updateField("image", url)); event.target.value = ""; }}
               />
             </label>
+            {photo.uploading && <p role="status">Uploading photo...</p>}
+            {photo.error && <p className="form-status error" role="alert">{photo.error}</p>}
             <p className="text-center text-sm text-[#6b7280]">{form.email}</p>
           </div>
           <form className="glass-card auth-form grid gap-4 p-6 md:grid-cols-2" onSubmit={handleSubmit}>
@@ -253,7 +226,7 @@ export default function PatientProfilePage() {
               />
             </label>
             {status.message ? <p className={`form-status ${status.type}`}>{status.message}</p> : null}
-            <button className="primary-button auth-submit sticky bottom-4 md:col-span-2" type="submit" disabled={saving}>
+            <button className="primary-button auth-submit sticky bottom-4 md:col-span-2" type="submit" disabled={saving || photo.uploading}>
               {saving ? "Saving..." : "Save profile"}
             </button>
           </form>

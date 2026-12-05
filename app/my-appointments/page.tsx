@@ -1,11 +1,11 @@
 "use client";
 
-import Image from "next/image";
 import { useState } from "react";
 import toast from "react-hot-toast";
 import Footer from "../components/Footer";
 import Navbar from "../components/navbar";
 import { LoadError, PageControls, requestJson, useListPage } from "../components/list-page";
+import { ProfilePhoto } from "../components/profile-photo";
 
 interface Appointment {
   _id: string;
@@ -111,12 +111,11 @@ export default function MyAppointments() {
 
             return (
               <article className="appointment-row" key={appointment._id}>
-                <Image
+                <ProfilePhoto
                   src={appointment.doctorImage || "/doctor.png"}
                   alt={appointment.doctor}
                   width={180}
                   height={180}
-                  unoptimized={Boolean(appointment.doctorImage?.startsWith("http"))}
                 />
                 <div>
                   <h2 className="text-xl font-bold">{appointment.doctor}</h2>

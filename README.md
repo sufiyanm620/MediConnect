@@ -114,6 +114,22 @@ The booking slot migration is dry-run by default. See the audit procedure below.
   Align instance clocks and grant the app permission to create the two TTL
   indexes before enabling traffic.
 
+## Profile photos
+
+Both profile editors upload through `/api/profile/image`. The server verifies
+the expected session, caps input at 3 MiB, validates JPEG/PNG/WebP bytes, strips
+image metadata during re-encoding, and sends a signed request to Cloudinary.
+Configure the three server-only `CLOUDINARY_*` values in `.env.example` for an
+existing Cloudinary account. Without them, uploads return a retryable error;
+existing images and profile edits still work. Disable the old unsigned upload
+preset separately once all clients are updated. No provider setting is changed
+by the application.
+
+Historical image references are not rewritten. Known, versioned Cloudinary
+URLs use responsive delivery. Other existing remote images are loaded directly
+by the browser, not fetched through an app-controlled image proxy. New image
+references must be local assets or HTTPS links to public-looking hostnames.
+
 ## Booking and appointments
 
 Booking uses the clinic's wall-clock date and half-hour schedule. Set

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
@@ -11,6 +12,44 @@ import { canBookDoctor, doctorState, verificationLabel } from "../lib/doctor-sta
 import { canMoveStatus } from "../lib/appointment-transitions.js";
 import { readJsonObject } from "../lib/request-body.js";
 import { appointmentUpdateRules, patientProfileRules, validatedFields } from "../lib/validation.js";
+import { cloudinaryDelivery, isNewProfileImage, profileImageSource } from "../lib/profile-image.js";
+import { sanitizeProfileImage, sendCloudinaryImage } from "../services/profile-image-upload.js";
+
+test("profile photos reject disguised files and upload only sanitized images to the configured provider", async (t) => {
+  const width = 1600, height = 1200;
+  let seed = 137;
+  const pixels = Buffer.alloc(width * height * 3).map((_, index) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const offset = Math.floor(index / 3);
+    return 20 + Math.floor(180 * (offset % width) / width) + ((seed >>> 28) & 7);
+  });
+  const input = await sharp(pixels, { raw: { width, height, channels: 3 } }).jpeg({ quality: 95 }).toBuffer();
+  const clean = await sanitizeProfileImage(input, "image/jpeg");
+  const { format, width: outputWidth, height: outputHeight } = await sharp(clean).metadata();
+  assert.deepEqual([format, outputWidth, outputHeight], ["webp", 960, 720]);
+  assert.ok(clean.length < input.length);
+  t.diagnostic(`synthetic photo bytes before/after: ${input.length} -> ${clean.length}`);
+  await assert.rejects(sanitizeProfileImage(input, "image/png"), /invalid/);
+  await assert.rejects(sanitizeProfileImage(Buffer.from("<svg></svg>"), "image/png"), /invalid/);
+  assert.equal(isNewProfileImage("https://127.0.0.1/photo.png"), false);
+  assert.equal(isNewProfileImage("javascript:void(0)"), false);
+  assert.equal(profileImageSource("http://old.example.test/doctor.jpg"), "http://old.example.test/doctor.jpg");
+  assert.equal(cloudinaryDelivery("https://res.cloudinary.com/fixture/image/upload/v1/doctor.webp").host, "res.cloudinary.com");
+
+  const config = { cloud: "fixture", apiKey: "synthetic-key", secret: "synthetic-secret" };
+  const received = await sendCloudinaryImage(clean, config, async (url, { body, redirect }) => {
+    assert.equal(url, "https://api.cloudinary.com/v1_1/fixture/image/upload");
+    assert.equal(redirect, "error");
+    const id = body.get("public_id");
+    const signed = `overwrite=false&public_id=${id}&timestamp=${body.get("timestamp")}${config.secret}`;
+    assert.equal(body.get("signature"), createHash("sha256").update(signed).digest("hex"));
+    assert.equal(body.get("api_key"), config.apiKey);
+    assert.equal(body.get("file").type, "image/webp");
+    return Response.json({ secure_url: `https://res.cloudinary.com/fixture/image/upload/v1/${id}.webp` });
+  });
+  assert.match(received, /\/mediconnect-profiles\//);
+  await assert.rejects(sendCloudinaryImage(clean, config, async () => Response.json({ secure_url: "https://elsewhere.example.test/image.webp" })), /invalid asset/);
+});
 
 test("JSON input is bounded and validators accept only typed allowlisted fields", async () => {
   const input = (body) => new Request("http://localhost", { method: "POST", body });
