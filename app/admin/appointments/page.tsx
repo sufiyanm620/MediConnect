@@ -1,7 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
 
 type Appointment = {
@@ -13,15 +15,27 @@ type Appointment = {
   time: string;
   doctorImage?: string;
   status: string;
+  legacyDoctorMatch?: boolean;
+  archived?: boolean;
 };
 
 export default function AdminAppointments() {
+  return <Suspense fallback={<p>Loading appointments...</p>}><AppointmentsTable /></Suspense>;
+}
+
+function AppointmentsTable() {
+  const doctorId = useSearchParams().get("doctorId");
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
 
   useEffect(() => {
-    fetch("/api/appointments?scope=admin")
+    const controller = new AbortController();
+    setLoading(true);
+    setAppointments([]);
+    setStatus("");
+    const query = new URLSearchParams({ scope: "admin", ...(doctorId && { doctorId }) });
+    fetch(`/api/appointments?${query}`, { signal: controller.signal })
       .then((res) => res.json())
       .then((data) => {
         if (Array.isArray(data)) {
@@ -30,9 +44,10 @@ export default function AdminAppointments() {
           setStatus(data.error || "Unable to load appointments.");
         }
       })
-      .catch(() => setStatus("Unable to load appointments."))
-      .finally(() => setLoading(false));
-  }, []);
+      .catch(() => { if (!controller.signal.aborted) setStatus("Unable to load appointments."); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [doctorId]);
 
   const updateAppointment = async (id: string, nextStatus: string, expectedStatus: string) => {
     const res = await fetch("/api/appointments?scope=admin", {
@@ -58,7 +73,8 @@ export default function AdminAppointments() {
       <div className="dashboard-layout">
         <Sidebar role="admin" />
         <section className="dashboard-main">
-          <h1 className="mb-5 text-2xl font-bold">All Appointments</h1>
+          <h1 className="mb-5 text-2xl font-bold">{doctorId ? "Doctor Appointments" : "All Appointments"}</h1>
+          {doctorId && <Link href="/admin/appointments" className="outline-button compact-button mb-4">All appointments</Link>}
           {status ? <p className="form-status error">{status}</p> : null}
           <div className="table-card">
             <table className="data-table">
@@ -101,9 +117,10 @@ export default function AdminAppointments() {
                           </span>
                           {appointment.doctor}
                         </span>
+                        {appointment.legacyDoctorMatch && <p>Possible legacy match</p>}
                       </td>
                       <td>
-                        {appointment.status === "pending" ? (
+                        {appointment.status === "pending" && !appointment.legacyDoctorMatch && !appointment.archived ? (
                           <span className="flex gap-2">
                             <button
                               className="round-action"
@@ -124,8 +141,15 @@ export default function AdminAppointments() {
                           </span>
                         ) : (
                           <span className={`status-pill ${appointment.status}`}>
-                            {appointment.status}
+                            {appointment.archived ? `${appointment.status} (archived)` : appointment.status}
                           </span>
+                        )}
+                        {doctorId && !appointment.legacyDoctorMatch && !appointment.archived && ["pending", "approved"].includes(appointment.status) && (
+                          <button type="button" className="outline-button compact-button" onClick={() => {
+                            if (window.confirm("Cancel this appointment?")) {
+                              updateAppointment(appointment._id, "cancelled", appointment.status);
+                            }
+                          }}>Cancel appointment</button>
                         )}
                       </td>
                     </tr>

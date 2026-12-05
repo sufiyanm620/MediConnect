@@ -4,7 +4,8 @@ import { generateTimeSlots } from "@/lib/appointment-slots";
 import { verifyRoleRequest } from "@/lib/auth";
 import Doctor from "@/models/Doctor";
 import { cleanObject, jsonError, readJson } from "@/lib/api";
-import { ownDoctorFields, pickFields } from "@/lib/response-fields";
+import { doctorResponse, doctorStateFields, ownDoctorFields } from "@/lib/response-fields";
+import { doctorSessionFilter } from "@/lib/doctor-access";
 
 const editableFields = [
   "name",
@@ -28,10 +29,11 @@ export async function GET(req) {
     if (!doctorPayload) return jsonError("Authentication required", 401);
 
     await connectDB();
-    const doctor = await Doctor.findById(doctorPayload.id).select(ownDoctorFields.join(" ")).lean();
-    if (!doctor) return jsonError("Doctor not found", 404);
+    const doctor = await Doctor.findOne(doctorSessionFilter(doctorPayload))
+      .select([...ownDoctorFields, ...doctorStateFields].join(" ")).lean();
+    if (!doctor) return jsonError("Authentication required", 401);
 
-    return NextResponse.json(pickFields(doctor, ownDoctorFields));
+    return NextResponse.json(doctorResponse(doctor, "own"));
   } catch {
     return jsonError("Unable to fetch doctor profile", 500);
   }
@@ -50,23 +52,26 @@ export async function PATCH(req) {
     if (!body) {
       return jsonError("Invalid request body");
     }
+    if ([...doctorStateFields, "sessionVersion", "bookingFence"].some((key) => Object.hasOwn(body, key))) {
+      return jsonError("Doctor account status cannot be changed from the profile", 403);
+    }
     if (!generateTimeSlots(body.availabilityTimings).length) return jsonError("Invalid availability timings");
 
     await connectDB();
 
-    const doctor = await Doctor.findByIdAndUpdate(
-      doctorPayload.id,
-      cleanObject(body, editableFields),
+    const doctor = await Doctor.findOneAndUpdate(
+      doctorSessionFilter(doctorPayload),
+      { $set: cleanObject(body, editableFields) },
       { new: true, runValidators: true }
     );
 
     if (!doctor) {
-      return jsonError("Doctor not found", 404);
+      return jsonError("Authentication required", 401);
     }
 
     return NextResponse.json({
       message: "Doctor profile updated",
-      doctor: pickFields(doctor, ownDoctorFields),
+      doctor: doctorResponse(doctor, "own"),
     });
   } catch {
     return jsonError("Unable to update doctor profile", 500);

@@ -74,6 +74,7 @@ export async function POST(req) {
       email,
       password: await bcrypt.hash(password, 10),
       role: "doctor",
+      verificationStatus: "pending",
       specialization,
       degree: normalizeText(body.degree) || "MBBS",
       experience: normalizeNumber(body.experience, 1),
@@ -93,6 +94,7 @@ export async function POST(req) {
       doctorId: doctor._id.toString(),
       email: doctor.email,
       name: doctor.name,
+      sessionVersion: 0,
     });
     const response = NextResponse.json(
       {

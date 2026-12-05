@@ -61,7 +61,7 @@ export default function HomePage() {
                 <span />
               </div>
               <p>
-                Discover verified Indian doctors, compare specialities, and reserve visits
+                Discover Indian doctors, compare specialities, and reserve visits
                 <br />
                 through a secure role-based healthcare platform.
               </p>

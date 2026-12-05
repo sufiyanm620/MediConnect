@@ -20,7 +20,7 @@ Version** and choose **Use Workspace Version**. `npm run typecheck` generates
 Next.js route types and checks the project without starting a server.
 
 Configure local development using the variable names in `.env.example` and keep
-local values in the ignored `.env.local`. Use a development-only MongoDB database
+local values in the ignored `.env.local`. Use a development-only MongoDB replica set
 and local-only authentication credentials. The build requires a MongoDB URI at
 configuration time, even when it does not open a database connection.
 
@@ -52,11 +52,12 @@ executable on your PATH (verified with 8.2.4):
 npm run test:smoke
 ```
 
-The smoke test starts its own loopback MongoDB and production-mode Next.js
+The smoke test starts its own single-member loopback replica set and production-mode Next.js
 processes on temporary ports. It uses synthetic accounts and only removes the
 temporary database directory it created. It checks public discovery, protected
 pages, login for each role, and appointment booking, approval, completion,
-review, and admin statistics.
+review, and admin statistics. It also checks doctor lifecycle permissions and
+uses a MongoDB change stream to confirm booking and suspension commit order.
 
 The booking slot migration is dry-run by default. See the audit procedure below.
 
@@ -132,29 +133,36 @@ Point `BOOKING_AUDIT_URI` at an isolated, credentials-free MongoDB instance on
   The current tool stops after 100,000 scanned records. Larger datasets need
   a separately reviewed rehearsal plan.
 
-## Doctor lifecycle proposal (approval pending)
+## Doctor account lifecycle
 
-Keep professional verification, account access, and booking availability
-separate. Proposed state fields have no defaults for existing documents.
+Professional verification, account access, and booking availability are
+independent. Existing records need no migration or automatic classification.
 
 | Account | Public directory and profile | Doctor sign-in | New bookings |
 | --- | --- | --- | --- |
 | Legacy, no verification record | Keep existing visibility and show “Verification not recorded” | Keep existing access | Keep existing availability rules |
 | New, pending verification | Exclude from public discovery | Allow restricted access to the doctor’s own profile and status | Block |
-| Verified and active | Show a verified badge where the profile is public | Allow | Allow when appointment availability has an open slot |
+| Approved and active | Show “Approved by clinic admin” where the profile is public | Allow | Allow when appointment availability has an open slot |
 | Suspended or archived | Exclude from public discovery | Block sign-in and deny existing sessions on protected requests | Block |
 
-Use an admin-only directory that includes every state. Verify, suspend, restore,
-and archive through explicit admin actions with an audit trail and no deleted
-records. Booking availability remains a separate control. Existing appointments
-retain their snapshots and remain accessible to authorized patients and admins.
-The doctor access check belongs in every doctor API as well as middleware so an
-old token cannot bypass suspension. Coordinate booking and suspension through
-a shared doctor write in a MongoDB transaction when replica-set support is
-confirmed, and test the race before enabling the controls.
+Admin approval is a clinic workflow decision, not independent licence
+verification. The admin-only directory (`/admin/doctor-list`) includes every
+state. Verify, suspend, reinstate, and archive require a reason. MongoDB commits
+each action and its audit entry together in `doctor_account_actions`. Audit
+entries contain the administrator identity, timestamp, reason, and before/after
+states. Do not enter patient information in action reasons.
 
-No legacy batch classification is proposed. The approval decision is whether
-legacy doctors retain booking access while their verification is unrecorded.
-Before activation, use synthetic fixtures to test every row above, unauthorized
-verification requests, suspension with an existing session, and archival
-without any loss of history.
+Suspension and archival invalidate existing doctor JWTs by advancing a session
+version, which is checked against the doctor record on protected requests.
+Reinstatement requires a fresh sign-in. Existing appointments are not edited;
+use **View appointments** on the doctor's admin card to review them. Matches
+based only on old snapshots are labelled as possible legacy matches. An
+administrator should confirm those separately before taking action.
+
+Booking and lifecycle changes write the same doctor record inside transactions,
+so a booking that commits first remains intact, and a booking that runs after
+suspension is rejected. The appointment slot index still enforces uniqueness.
+These writes require a transaction-capable MongoDB replica set or sharded
+cluster and the app's normal collection read/write and creation permissions.
+A standalone server is not supported for these writes; there is no unsafe
+non-transactional fallback. Verify this prerequisite before any rollout.

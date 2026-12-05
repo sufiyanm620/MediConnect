@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
 import { specialties } from "../../../lib/doctors";
+import { verificationLabel } from "../../../lib/doctor-state";
 
 export default function Profile() {
   const [doctor, setDoctor] = useState(null);
@@ -124,6 +125,7 @@ export default function Profile() {
               </div>
 
               <div className="doctor-profile-details auth-form grid w-full gap-4 md:grid-cols-2">
+                <p className="form-status md:col-span-2">{verificationLabel(doctor.verification)}</p>
                 <label className="auth-field">
                   <span>Name</span>
                   <input value={doctor.name || ""} onChange={(e) => updateField("name", e.target.value)} />

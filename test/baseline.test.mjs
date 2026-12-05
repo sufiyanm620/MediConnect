@@ -7,6 +7,21 @@ import { summarizeBilling } from "../lib/appointment-billing.js";
 import { getLoginDestination, getPageRole } from "../lib/role-routing.js";
 import { createAuthLimiter } from "../lib/auth-rate-limit.js";
 import { clearLegacyAuthStorage } from "../lib/browser-session.js";
+import { canBookDoctor, doctorState, verificationLabel } from "../lib/doctor-state.js";
+
+test("doctor verification, access and appointment availability are independent", () => {
+  assert.deepEqual(doctorState({}), { verification: "unrecorded", account: "active", availability: "Available" });
+  assert.equal(verificationLabel("unrecorded"), "Verification not recorded");
+  assert.equal(verificationLabel("verified"), "Approved by clinic admin");
+  assert.equal(canBookDoctor({}), true);
+  for (const verificationStatus of [undefined, "pending", "verified"]) {
+    assert.equal(canBookDoctor({ verificationStatus, availability: "Unavailable" }), false);
+    assert.equal(canBookDoctor({ verificationStatus, accountStatus: "suspended" }), false);
+    assert.equal(canBookDoctor({ verificationStatus, accountStatus: "archived" }), false);
+  }
+  assert.equal(canBookDoctor({ verificationStatus: "pending" }), false);
+  assert.equal(canBookDoctor({ verificationStatus: "verified" }), true);
+});
 
 test("default hours offer sixteen half-hour slots", () => {
   const slots = generateTimeSlots();

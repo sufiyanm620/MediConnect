@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
-import { pickFields, publicDoctorFields } from "@/lib/response-fields";
+import { doctorResponse, doctorStateFields, publicDoctorFields } from "@/lib/response-fields";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import { generateTimeSlots } from "@/lib/appointment-slots";
-import { verifyAdminRequest } from "@/lib/admin-auth";
+import { getAdminRequestSession, verifyAdminRequest } from "@/lib/admin-auth";
+import { availabilityOptions, changeDoctorState, DoctorOperationError } from "@/lib/doctor-lifecycle";
+import { publicDoctorFilter } from "@/lib/doctor-state";
 import Doctor from "@/models/Doctor";
 import {
   jsonError,
@@ -55,12 +57,12 @@ export async function GET() {
   try {
     await connectDB();
 
-    const doctors = await Doctor.find({ availability: { $ne: "Blocked" } })
-      .select(publicDoctorFields.join(" "))
+    const doctors = await Doctor.find({ ...publicDoctorFilter, availability: { $ne: "Blocked" } })
+      .select([...publicDoctorFields, ...doctorStateFields].join(" "))
       .sort({ createdAt: -1, name: 1 })
       .lean();
 
-    return NextResponse.json(doctors.map((doctor) => pickFields(doctor, publicDoctorFields)));
+    return NextResponse.json(doctors.map((doctor) => doctorResponse(doctor)));
   } catch {
     return jsonError("Unable to fetch doctors", 500);
   }
@@ -79,6 +81,7 @@ export async function POST(req) {
     }
 
     const doctor = normalizeDoctorInput(body);
+    if (!availabilityOptions.has(doctor.availability)) return jsonError("Invalid availability");
     if (!generateTimeSlots(body.availabilityTimings).length) return jsonError("Invalid availability timings");
 
     if (
@@ -105,13 +108,14 @@ export async function POST(req) {
     const createdDoctor = await Doctor.create({
       ...doctor,
       role: "doctor",
+      verificationStatus: "pending",
       password: await bcrypt.hash(doctor.password, 10),
     });
 
     return NextResponse.json(
       {
         message: "Doctor added successfully",
-        doctor: pickFields(createdDoctor, publicDoctorFields),
+        doctor: doctorResponse(createdDoctor, "admin"),
       },
       { status: 201 }
     );
@@ -126,7 +130,8 @@ export async function POST(req) {
 
 export async function PATCH(req) {
   try {
-    if (!(await verifyAdminRequest(req))) {
+    const actor = await getAdminRequestSession(req);
+    if (!actor) {
       return jsonError("Admin access required", 401);
     }
 
@@ -143,19 +148,13 @@ export async function PATCH(req) {
       return jsonError("Valid doctor id is required");
     }
 
-    if (!availability) {
-      return jsonError("Availability is required");
-    }
+    if (!availabilityOptions.has(availability)) return jsonError("Invalid availability");
+    const doctor = await changeDoctorState({ id, action: "availability", actor,
+      updates: { availability }, reason: "Admin updated appointment availability" });
 
-    await connectDB();
-    const doctor = await Doctor.findByIdAndUpdate(id, { availability }, { new: true });
-
-    if (!doctor) {
-      return jsonError("Doctor not found", 404);
-    }
-
-    return NextResponse.json({ message: "Doctor updated" });
-  } catch {
+    return NextResponse.json({ message: "Doctor updated", doctor: doctorResponse(doctor, "admin") });
+  } catch (error) {
+    if (error instanceof DoctorOperationError) return jsonError(error.message, error.status);
     return jsonError("Unable to update doctor", 500);
   }
 }

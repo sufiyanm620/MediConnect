@@ -8,6 +8,7 @@ import DoctorCard from "../../components/doctor-card";
 import Footer from "../../components/Footer";
 import Navbar from "../../components/navbar";
 import type { Doctor } from "../../../lib/doctors";
+import { verificationLabel } from "../../../lib/doctor-state";
 
 type Review = {
   name: string;
@@ -99,13 +100,14 @@ export default function DoctorProfile() {
           </div>
 
           <div className="profile-info-panel">
-            <h1>
-              {doctor.name} <span className="verified">✓</span>
-            </h1>
+            <h1>{doctor.name}</h1>
             <p className="mb-5 text-xl text-[#555b66]">
               {doctor.degree} - {doctor.specialization} <span className="pill">{doctor.experience} Years</span>
             </p>
-            <p className="mb-4"><span className="pill">★ {averageRating} average rating</span></p>
+            <p className="mb-4 flex flex-wrap gap-2">
+              <span className="pill">{verificationLabel(doctor.verification)}</span>
+              <span className="pill">★ {averageRating} average rating</span>
+            </p>
             <strong>About ⓘ</strong>
             <p className="profile-copy">{doctor.focus}</p>
             <p className="fee-line">Appointment fee: {doctor.fees}</p>
@@ -113,9 +115,11 @@ export default function DoctorProfile() {
         </div>
 
         <div className="booking-slots doctor-detail-actions">
-          <Link href={`/doctors/${doctor.slug}/book`} className="primary-button">
-            Book an appointment
-          </Link>
+          {doctor.canBook ? (
+            <Link href={`/doctors/${doctor.slug || params.slug}/book`} className="primary-button">
+              Book an appointment
+            </Link>
+          ) : <p className="form-status">Not available for booking.</p>}
           <Link href="/appointments" className="outline-button compact-button rounded-md">
             Write Review
           </Link>

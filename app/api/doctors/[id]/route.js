@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
-import { ownDoctorFields, pickFields, publicDoctorFields } from "@/lib/response-fields";
+import { doctorResponse, doctorStateFields, publicDoctorFields } from "@/lib/response-fields";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import { generateTimeSlots } from "@/lib/appointment-slots";
 import Doctor from "@/models/Doctor";
-import Appointment from "@/models/Appointment";
-import { verifyAdminRequest } from "@/lib/admin-auth";
+import { getAdminRequestSession } from "@/lib/admin-auth";
+import { availabilityOptions, changeDoctorState, DoctorOperationError, lifecycleActions } from "@/lib/doctor-lifecycle";
+import { publicDoctorFilter } from "@/lib/doctor-state";
 import {
   cleanObject,
   jsonError,
@@ -37,14 +38,15 @@ export async function GET(_req, { params }) {
 
     await connectDB();
 
-    const lookup = mongoose.Types.ObjectId.isValid(id) ? Doctor.findById(id) : Doctor.findOne({ slug: id });
-    const doctor = await lookup.select(publicDoctorFields.join(" ")).lean();
+    const lookup = mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { slug: id };
+    const doctor = await Doctor.findOne({ ...lookup, ...publicDoctorFilter })
+      .select([...publicDoctorFields, ...doctorStateFields].join(" ")).lean();
 
     if (!doctor) {
       return jsonError("Doctor not found", 404);
     }
 
-    return NextResponse.json(pickFields(doctor, publicDoctorFields));
+    return NextResponse.json(doctorResponse(doctor));
   } catch {
     return jsonError("Unable to fetch doctor", 500);
   }
@@ -52,7 +54,8 @@ export async function GET(_req, { params }) {
 
 export async function PATCH(req, { params }) {
   try {
-    if (!(await verifyAdminRequest(req))) {
+    const actor = await getAdminRequestSession(req);
+    if (!actor) {
       return jsonError("Admin access required", 401);
     }
 
@@ -67,6 +70,15 @@ export async function PATCH(req, { params }) {
       return jsonError("Valid doctor id is required");
     }
 
+    if (Object.hasOwn(body, "action")) {
+      const { action } = body;
+      const reason = normalizeText(body.reason);
+      if (!lifecycleActions.has(action)) return jsonError("Invalid doctor account action");
+      if (!reason || reason.length > 500) return jsonError("A reason of 1 to 500 characters is required");
+      const doctor = await changeDoctorState({ id, action, actor, reason });
+      return NextResponse.json({ message: "Doctor account updated", doctor: doctorResponse(doctor, "admin") });
+    }
+
     const updates = cleanObject(body, editableFields);
     if (updates.availabilityTimings !== undefined && !generateTimeSlots(updates.availabilityTimings).length) {
       return jsonError("Invalid availability timings");
@@ -76,11 +88,15 @@ export async function PATCH(req, { params }) {
       return jsonError("Name is required");
     }
 
+    if (updates.availability !== undefined && !availabilityOptions.has(updates.availability)) {
+      return jsonError("Invalid availability");
+    }
+
     await connectDB();
-    const doctor = await Doctor.findByIdAndUpdate(id, updates, {
-      new: true,
-      runValidators: true,
-    });
+    const doctor = updates.availability === undefined
+      ? await Doctor.findByIdAndUpdate(id, { $set: updates }, { new: true, runValidators: true })
+      : await changeDoctorState({ id, action: "availability", actor, updates,
+        reason: "Admin updated appointment availability" });
 
     if (!doctor) {
       return jsonError("Doctor not found", 404);
@@ -88,16 +104,18 @@ export async function PATCH(req, { params }) {
 
     return NextResponse.json({
       message: "Doctor updated",
-      doctor: pickFields(doctor, ownDoctorFields),
+      doctor: doctorResponse(doctor, "own"),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof DoctorOperationError) return jsonError(error.message, error.status);
     return jsonError("Unable to update doctor", 500);
   }
 }
 
 export async function DELETE(req, { params }) {
   try {
-    if (!(await verifyAdminRequest(req))) {
+    const actor = await getAdminRequestSession(req);
+    if (!actor) {
       return jsonError("Admin access required", 401);
     }
 
@@ -107,38 +125,11 @@ export async function DELETE(req, { params }) {
       return jsonError("Valid doctor id is required");
     }
 
-    await connectDB();
-    const doctor = await Doctor.findById(id).select("_id email name").lean();
-
-    if (!doctor) {
-      return jsonError("Doctor not found", 404);
-    }
-
-    const appointmentDoctorFilters = [{ doctorId: doctor._id.toString() }];
-
-    if (doctor.email) {
-      appointmentDoctorFilters.push({ doctorEmail: doctor.email });
-    }
-
-    if (doctor.name) {
-      appointmentDoctorFilters.push({ doctor: doctor.name });
-    }
-
-    const appointmentCount = await Appointment.countDocuments({
-      $or: appointmentDoctorFilters,
-    });
-
-    if (appointmentCount > 0) {
-      return jsonError(
-        "Doctor cannot be deleted because existing appointments are linked to this doctor.",
-        409
-      );
-    }
-
-    await Doctor.deleteOne({ _id: id });
-
-    return NextResponse.json({ message: "Doctor deleted" });
-  } catch {
-    return jsonError("Unable to delete doctor", 500);
+    // Keep the existing route compatible, but archive instead of deleting.
+    const doctor = await changeDoctorState({ id, action: "archive", actor, reason: "Archived through doctor removal route" });
+    return NextResponse.json({ message: "Doctor archived", doctor: doctorResponse(doctor, "admin") });
+  } catch (error) {
+    if (error instanceof DoctorOperationError) return jsonError(error.message, error.status);
+    return jsonError("Unable to archive doctor", 500);
   }
 }

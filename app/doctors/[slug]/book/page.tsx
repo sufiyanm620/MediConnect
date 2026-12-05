@@ -53,7 +53,7 @@ export default function BookPage() {
   const [status, setStatus] = useState({ type: "", message: "" });
   const [showBooking, setShowBooking] = useState(false);
   const [doctorError, setDoctorError] = useState("");
-  const slotDoctor = doctor?._id || doctor?.name;
+  const slotDoctor = doctor?.canBook ? doctor._id || doctor.name : undefined;
   const availabilityKey = JSON.stringify([params.slug, slotDoctor, form.date, refresh]);
   const result = availability?.key === availabilityKey ? availability : undefined;
   const data = result?.data;
@@ -156,6 +156,8 @@ export default function BookPage() {
             <p className="form-status error" role="alert">{doctorError}</p>
           ) : !doctor ? (
             <p className="form-status">Loading doctor...</p>
+          ) : !doctor.canBook ? (
+            <p className="form-status">Not available for booking.</p>
           ) : !showBooking ? (
             <button type="button" className="primary-button auth-submit" onClick={() => setShowBooking(true)}>
               Book Appointment

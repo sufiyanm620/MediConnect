@@ -6,6 +6,8 @@ export type Doctor = {
   experience: number;
   location: string;
   availability: string;
+  verification?: "unrecorded" | "pending" | "verified";
+  canBook?: boolean;
   fees: string;
   rating: number;
   patients: string;

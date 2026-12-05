@@ -9,8 +9,9 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { MongoClient } from "mongodb";
+import { MongoClient, ObjectId } from "mongodb";
 import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
 import { after, before, test } from "node:test";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
@@ -82,7 +83,7 @@ before(async () => {
   const childEnv = { PATH: process.env.PATH, TMPDIR: sandbox };
 
   mongo = start("mongod", [
-    "--bind_ip", host, "--port", String(dbPort), "--dbpath", dbPath, "--nounixsocket",
+    "--bind_ip", host, "--port", String(dbPort), "--dbpath", dbPath, "--nounixsocket", "--replSet", "smoke",
   ], childEnv);
 
   await waitFor(mongo, "temporary MongoDB", async () => {
@@ -94,6 +95,15 @@ before(async () => {
       await client.close();
     }
   });
+
+  const client = new MongoClient(uri);
+  try {
+    await client.db("admin").command({ replSetInitiate: { _id: "smoke", members: [{ _id: 0, host: `${host}:${dbPort}` }] } });
+    await waitFor(mongo, "temporary MongoDB primary", async () =>
+      (await client.db("admin").command({ hello: 1 })).isWritablePrimary);
+  } finally {
+    await client.close();
+  }
 
   const serverEnv = {
     ...childEnv,
@@ -213,11 +223,18 @@ test("patient, doctor and admin complete a synthetic appointment through the API
   await read(await request("/api/users", { method: "POST", body: patient }), 201);
   const patientCookie = await signIn("/api/users", patient, "patientToken", "PUT");
   const adminCookie = await signIn("/api/admin/login", admin, "adminToken");
-  const { doctor: created } = await read(await request("/api/doctors", {
-    method: "POST",
-    cookie: adminCookie,
-    body: { ...doctor, specialization: "General physician", fees: "$50", address: ["Test clinic"] },
-  }), 201);
+  const client = new MongoClient(databaseUri, { directConnection: true });
+  const slug = "smoke-doctor";
+  let created;
+  try {
+    const { insertedId } = await client.db().collection("doctors").insertOne({
+      ...doctor, slug, password: await bcrypt.hash(doctor.password, 10), specialization: "General physician",
+      availability: "Available", fees: "$50", image: "/doctor.png",
+    });
+    created = { _id: insertedId.toHexString(), slug };
+  } finally {
+    await client.close();
+  }
   const doctorCookie = await signIn("/api/doctors/login", doctor, "doctorToken");
   const allCookies = [patientCookie, doctorCookie, adminCookie].join("; ");
   for (const role of ["patient", "doctor", "admin"]) {
@@ -232,6 +249,11 @@ test("patient, doctor and admin complete a synthetic appointment through the API
   assert.equal(directory.some((entry) => entry._id === created._id), true);
   const profile = await read(await request(`/api/doctors/${created.slug}`), 200);
   assert.equal(profile.name, doctor.name);
+  assert.equal(profile.verification, "unrecorded");
+  assert.equal(profile.canBook, true);
+  const legacyToken = jwt.sign({ role: "doctor", id: created._id, email: doctor.email }, testSecret, { expiresIn: "1h" });
+  const legacySession = await read(await request("/api/doctors/me", { cookie: `doctorToken=${legacyToken}` }), 200);
+  assert.equal(legacySession.verification, "unrecorded");
   assert.equal((await read(await request("/api/profile", { cookie: patientCookie }), 200)).email, patient.email);
 
   const date = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
@@ -350,6 +372,10 @@ test("appointment ownership and response fields are isolated across accounts", a
     method: "POST", cookie: adminCookie,
     body: { ...otherDoctor, specialization: "Dermatologist", fees: "$50", address: ["Private address"] },
   }), 201);
+  assert.equal(otherDoctorProfile.verification, "pending");
+  await read(await request(`/api/doctors/${otherDoctorProfile._id}`, {
+    method: "PATCH", cookie: adminCookie, body: { action: "verify", reason: "Synthetic approval" },
+  }), 200);
   const otherDoctorCookie = await signIn("/api/doctors/login", otherDoctor, "doctorToken");
   const { id: otherId } = await read(await request("/api/appointments?scope=patient", {
     method: "POST", cookie: otherPatientCookie,
@@ -600,4 +626,151 @@ test("admin logout revokes copied credentials across app instances", async () =>
     cookie: revoked, base: secondUrl,
   }), 200), { role: null });
   await read(await request("/api/admin/stats", { cookie: unaffected, base: secondUrl }), 200);
+});
+
+test("doctor lifecycle restricts discovery, profiles, bookings and administration", async () => {
+  const patientCookie = await signIn("/api/users", patient, "patientToken", "PUT");
+  const adminCookie = await signIn("/api/admin/login", admin, "adminToken");
+  const pending = { ...doctor, name: "Lifecycle Doctor", email: "lifecycle-doctor@example.test", specialization: "Dermatologist" };
+  const signup = await request("/api/doctors/signup", {
+    method: "POST", body: { ...pending, verificationStatus: "verified", accountStatus: "active" },
+  });
+  const { doctor: created } = await read(signup, 201);
+  const oldCookie = signup.headers.getSetCookie().find((entry) => entry.startsWith("doctorToken=")).split(";", 1)[0];
+  const publicPath = "/api/doctors/lifecycle-doctor";
+  const resource = `/api/doctors/${created._id}`;
+  const privatePath = "/api/doctors/me";
+  const date = new Date(Date.now() + 9 * 86400000).toISOString().slice(0, 10);
+  const book = (time, base = baseUrl) => request("/api/appointments?scope=patient", {
+    base, method: "POST", cookie: patientCookie,
+    body: { doctor: pending.name, doctorId: created._id, date, time, symptoms: "Synthetic lifecycle appointment" },
+  });
+  const change = (action, cookie = adminCookie, base = baseUrl) => request(resource, {
+    base, method: "PATCH", cookie, body: { action, reason: `Synthetic data: ${action}` },
+  });
+  const updateProfile = (body, cookie = oldCookie) => request(privatePath, { method: "PATCH", cookie, body });
+  const listing = async () => (await read(await request("/api/admin/doctors", { cookie: adminCookie }), 200))
+    .find((entry) => entry._id === created._id);
+  const directory = async () => (await read(await request("/api/doctors"), 200))
+    .some((entry) => entry._id === created._id);
+
+  await read(await request("/api/admin/doctors", { cookie: oldCookie }), 401);
+  await read(await request("/api/admin/doctors"), 401);
+  assert.equal(await directory(), false);
+  await read(await request(publicPath), 404);
+  const pendingCard = await listing();
+  assert.equal(pendingCard.verification, "pending");
+  assert.equal(pendingCard.account, "active");
+  assert.equal(pendingCard.canBook, false);
+  for (const key of ["password", "address", "email", "bookingFence", "sessionVersion"]) assert.ok(!(key in pendingCard));
+  await signIn("/api/doctors/login", pending, "doctorToken");
+  assert.equal((await read(await request(privatePath, { cookie: oldCookie }), 200)).verification, "pending");
+  const dashboard = await request("/doctors/dashboard", { cookie: oldCookie });
+  assert.equal(dashboard.status, 307);
+  assert.equal(new URL(dashboard.headers.get("location"), baseUrl).pathname, "/doctors/profile");
+  assert.equal((await request("/doctor/profile", { cookie: oldCookie })).status, 200);
+  await read(await request("/api/appointments?scope=doctor", { cookie: oldCookie }), 401);
+  await read(await book("09:00 AM"), 409);
+  await read(await updateProfile({ verificationStatus: "verified", accountStatus: "active", sessionVersion: 5 }), 403);
+  const ownUpdate = await read(await updateProfile({ focus: "Synthetic profile completed", verification: "verified" }), 200);
+  assert.equal(ownUpdate.doctor.focus, "Synthetic profile completed");
+  assert.equal(ownUpdate.doctor.verification, "pending");
+  for (const action of ["verify", "suspend", "reinstate", "archive"]) {
+    await read(await change(action, oldCookie), 401);
+    await read(await change(action, patientCookie), 401);
+  }
+  await read(await request(resource, { method: "PATCH", cookie: adminCookie, body: { action: "verify" } }), 400);
+  await read(await request(resource, {
+    method: "PATCH", cookie: adminCookie, origin: "https://outside.example.test", body: { action: "verify", reason: "Synthetic origin test" },
+  }), 403);
+
+  const verified = await read(await change("verify"), 200);
+  assert.equal(verified.doctor.verification, "verified");
+  assert.equal(verified.doctor.canBook, true);
+  assert.equal(await directory(), true);
+  assert.equal((await read(await request(publicPath), 200)).verification, "verified");
+  await read(await request("/api/doctors", {
+    method: "PATCH", cookie: adminCookie, body: { id: created._id, availability: "Unavailable" },
+  }), 200);
+  assert.equal((await read(await request(publicPath), 200)).canBook, false);
+  assert.equal((await listing()).availability, "Unavailable");
+  await read(await book("09:00 AM"), 409);
+  await read(await updateProfile({ availability: "Available" }), 200);
+  const { id } = await read(await book("09:00 AM"), 201);
+
+  const client = new MongoClient(databaseUri, { directConnection: true });
+  let changes;
+  try {
+    const appointments = client.db().collection("appointments");
+    const actions = client.db().collection("doctor_account_actions");
+    const oid = new ObjectId(created._id);
+    const original = await appointments.findOne({ _id: new ObjectId(id) });
+    const possible = await appointments.insertOne({ doctor: pending.name, status: "approved", date, time: "03:00 PM" });
+    const archived = await appointments.insertOne({ doctorId: created._id, status: "cancelled", date, archivedAt: new Date() });
+    const { operationTime } = await client.db().command({ ping: 1 });
+    const raceTimes = ["09:30 AM", "10:00 AM", "10:30 AM", "11:00 AM"];
+    changes = client.db().watch([{ $match: { operationType: "insert", $or: [
+      { "ns.coll": "appointments", "fullDocument.doctorId": created._id, "fullDocument.appointmentTime": { $in: raceTimes } },
+      { "ns.coll": "doctor_account_actions", "fullDocument.doctorId": oid, "fullDocument.action": "suspend" },
+    ] } }], { startAtOperationTime: operationTime, maxAwaitTimeMS: 250 });
+
+    const [suspendedResponse, ...competing] = await Promise.all([
+      change("suspend", adminCookie, secondUrl),
+      ...raceTimes.map((time) => book(time)),
+    ]);
+    const suspended = await read(suspendedResponse, 200);
+    assert.equal(suspended.doctor.account, "suspended");
+    assert.equal(suspended.doctor.verification, "verified");
+    assert.equal(suspended.doctor.availability, "Available");
+    assert.ok(competing.every((response) => [201, 409].includes(response.status)));
+    const expectedChanges = competing.filter(({ status }) => status === 201).length + 1;
+    const observed = [];
+    for (let i = 0; i < 40 && observed.length < expectedChanges; i += 1) {
+      const event = await changes.tryNext();
+      if (event) observed.push(event.ns.coll);
+    }
+    assert.deepEqual(observed, [...Array(expectedChanges - 1).fill("appointments"), "doctor_account_actions"]);
+
+    await read(await book("11:30 AM", secondUrl), 409);
+    await read(await request("/api/doctors/login", { method: "POST", body: pending }), 401);
+    await read(await request(privatePath, { cookie: oldCookie }), 401);
+    await read(await updateProfile({ focus: "Suspended session attempted a write" }), 401);
+    assert.equal((await request("/doctor/profile", { cookie: oldCookie })).status, 307);
+    assert.deepEqual(await read(await request("/api/auth/session?role=doctor", { cookie: oldCookie, base: secondUrl }), 200), { role: null });
+    const authorization = `Bearer ${oldCookie.split("=")[1]}`;
+    await read(await request("/api/appointments?scope=doctor", { authorization, base: secondUrl }), 401);
+    await read(await request("/api/appointments?scope=doctor", {
+      method: "PATCH", authorization, base: secondUrl, body: { id, status: "approved" },
+    }), 401);
+    await read(await request(publicPath), 404);
+    assert.equal(await directory(), false);
+    assert.equal((await listing()).account, "suspended");
+    const matched = await read(await request(`/api/appointments?scope=admin&doctorId=${created._id}`, { cookie: adminCookie }), 200);
+    assert.ok(matched.some((entry) => entry._id === id && entry.status === "pending" && !entry.legacyDoctorMatch));
+    assert.ok(matched.some((entry) => entry._id === possible.insertedId.toHexString() && entry.legacyDoctorMatch));
+    assert.ok(matched.some((entry) => entry._id === archived.insertedId.toHexString() && entry.archived));
+    assert.deepEqual(await appointments.findOne({ _id: original._id }), original);
+
+    await read(await change("reinstate"), 200);
+    await read(await request(privatePath, { cookie: oldCookie }), 401);
+    const newCookie = await signIn("/api/doctors/login", pending, "doctorToken");
+    await read(await request(privatePath, { cookie: newCookie }), 200);
+    await read(await request(resource, { method: "DELETE", cookie: adminCookie }), 200);
+    assert.equal((await listing()).account, "archived");
+    await read(await request(privatePath, { cookie: newCookie }), 401);
+    await read(await book("11:30 AM"), 409);
+    assert.deepEqual(await appointments.findOne({ _id: original._id }), original);
+    const history = await actions.find({ doctorId: oid }).toArray();
+    assert.deepEqual(history.map(({ action }) => action).sort(), ["archive", "availability", "reinstate", "suspend", "verify"]);
+    assert.ok(history.every(({ administrator, reason, timestamp }) => administrator === admin.email && reason && timestamp instanceof Date));
+    const audit = Object.fromEntries(history.map((entry) => [entry.action, entry]));
+    assert.equal(audit.verify.reason, "Synthetic data: verify");
+    assert.equal(audit.verify.previousState.verification, "pending");
+    assert.equal(audit.verify.newState.verification, "verified");
+    assert.deepEqual(audit.suspend.previousState, { account: "active", verification: "verified", availability: "Available" });
+    assert.deepEqual(audit.suspend.newState, { ...audit.suspend.previousState, account: "suspended" });
+  } finally {
+    await changes?.close();
+    await client.close();
+  }
 });

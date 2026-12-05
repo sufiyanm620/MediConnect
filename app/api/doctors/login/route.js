@@ -5,6 +5,8 @@ import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
 import { clearAuthCookie, createRoleToken, setAuthCookie } from "@/lib/auth";
 import Doctor from "@/models/Doctor";
+import { activeDoctorFilter } from "@/lib/doctor-state";
+import { doctorSessionFilter } from "@/lib/doctor-access";
 import {
   isValidEmail,
   jsonError,
@@ -38,7 +40,7 @@ export async function POST(req) {
     }
 
     await connectDB();
-    const doctor = await Doctor.findOne({ email }).select("+password");
+    const doctor = await Doctor.findOne({ email, ...activeDoctorFilter }).select("+password");
 
     if (!doctor || !doctor.password) {
       return jsonError("Invalid email or password", 401);
@@ -50,12 +52,19 @@ export async function POST(req) {
       return jsonError("Invalid email or password", 401);
     }
 
+    const id = doctor._id.toString();
+    const sessionVersion = doctor.sessionVersion ?? 0;
+    if (!(await Doctor.exists(doctorSessionFilter({ id, sessionVersion })))) {
+      return jsonError("Invalid email or password", 401);
+    }
+
     const token = createRoleToken({
       role: "doctor",
-      id: doctor._id.toString(),
-      doctorId: doctor._id.toString(),
+      id,
+      doctorId: id,
       email: doctor.email,
       name: doctor.name,
+      sessionVersion,
     });
     const response = NextResponse.json({
       message: "Login successful",

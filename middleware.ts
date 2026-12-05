@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { getPageRole, rolePages } from "@/lib/role-routing";
 import { clearAuthCookie, isAllowedMutation, verifyCookieRole } from "@/lib/auth";
 import { isActiveAdminSession } from "@/lib/admin-auth";
+import { getDoctorSessionState } from "@/lib/doctor-access";
 
 export async function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
@@ -19,7 +20,26 @@ export async function middleware(req: NextRequest) {
   const role = getPageRole(pathname);
   if (!role) return NextResponse.next();
   const session = verifyCookieRole(req, role);
-  if (session && (role !== "admin" || await isActiveAdminSession(session))) return NextResponse.next();
+  if (session && role === "patient") return NextResponse.next();
+  if (session && role === "admin" && await isActiveAdminSession(session)) return NextResponse.next();
+  if (session && role === "doctor") {
+    try {
+      const doctor = await getDoctorSessionState(session);
+      if (doctor) {
+        if (doctor.verificationStatus === "pending" &&
+            !["/doctor/profile", "/doctors/profile"].includes(pathname.replace(/\/+$/, ""))) {
+          const response = NextResponse.redirect(new URL("/doctors/profile", req.url));
+          response.headers.set("Cache-Control", "private, no-store");
+          return response;
+        }
+        return NextResponse.next();
+      }
+    } catch {
+      return new NextResponse("Unable to verify doctor session", {
+        status: 503, headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+  }
 
   // Next requires an absolute URL here and relativizes it against the original
   // server request. nextUrl can normalize loopback hosts to localhost.

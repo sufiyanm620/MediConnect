@@ -45,7 +45,7 @@ export default function DoctorSignupPage() {
       }
 
       toast.success("Doctor account created.", { id: toastId });
-      window.location.href = "/doctor/dashboard";
+      window.location.href = "/doctors/profile";
     } catch {
       setStatus({ type: "error", message: "Unable to create doctor account." });
       toast.error("Unable to create doctor account.", { id: toastId });

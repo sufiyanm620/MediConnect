@@ -4,7 +4,7 @@ import { verifyCookieRole } from "@/lib/auth";
 import { isActiveAdminSession } from "@/lib/admin-auth";
 import { connectDB } from "@/lib/mongodb";
 import { roles } from "@/lib/role-routing";
-import Doctor from "@/models/Doctor";
+import { getDoctorSessionState } from "@/lib/doctor-access";
 import User from "@/models/User";
 
 export async function GET(req) {
@@ -22,9 +22,11 @@ export async function GET(req) {
       if (!session) continue;
       if (expected === "admin") {
         if (!(await isActiveAdminSession(session))) continue;
+      } else if (expected === "doctor") {
+        if (!(await getDoctorSessionState(session))) continue;
       } else {
         await connectDB();
-        if (!(await (expected === "doctor" ? Doctor : User).exists({ _id: session.id }))) continue;
+        if (!(await User.exists({ _id: session.id }))) continue;
       }
       role = expected;
       break;
