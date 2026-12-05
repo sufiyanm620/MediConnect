@@ -18,6 +18,7 @@
     "test:smoke": "node --test test/production-smoke.test.mjs",
     "test:browser": "node --test test/browser.test.mjs",
     "test:browser:install": "playwright-core install chromium",
+    "test:load": "node test/synthetic-load.mjs",
     "migrate:booking-slots": "node scripts/migrate-appointment-booking-slot-keys.mjs"
   },
   "dependencies": {

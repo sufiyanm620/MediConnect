@@ -16,7 +16,19 @@ import { cloudinaryDelivery, isNewProfileImage, profileImageSource } from "../li
 import { sanitizeProfileImage, sendCloudinaryImage } from "../services/profile-image-upload.js";
 import { createRoleToken, isAllowedMutation, verifyRoleRequest } from "../lib/auth.js";
 import jwt from "jsonwebtoken";
+import { summarizeLatency } from "./load-metrics.mjs";
 
+test("load metrics count only unexpected outcomes as errors and report nearest-rank percentiles", () => {
+  const result = summarizeLatency([
+    { status: 201, expected: true, ms: 40 },
+    { status: 409, expected: true, ms: 90 },
+    { status: "network", expected: false, ms: 110 },
+    { status: 200, expected: true, ms: 10 },
+  ], 200);
+  assert.equal(result.requestsPerSecond, 20);
+  assert.equal(result.statuses[409], 1);
+  assert.deepEqual([result.p50, result.p95, result.p99, result.errorRate], [40, 110, 110, 0.25]);
+});
 
 test("expired expected-role cookies cannot borrow another role's active session", (t) => {
   const key = "synthetic-unit-signing-material";
