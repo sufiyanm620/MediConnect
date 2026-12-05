@@ -53,8 +53,7 @@ temporary database directory it created. It checks public discovery, protected
 pages, login for each role, and appointment booking, approval, completion,
 review, and admin statistics.
 
-The legacy `migrate:booking-slots` command applies database writes. It is separate
-from installation, builds, and tests.
+The booking slot migration is dry-run by default. See the audit procedure below.
 
 ## Authentication
 
@@ -80,11 +79,11 @@ from installation, builds, and tests.
   windows that expire automatically. The limits are shared by route aliases
   within a Node process. Horizontally scaled deployments need shared counters.
 
-## Legacy appointment ownership
+## Booking and appointments
 
 Booking uses the clinic's wall-clock date and half-hour schedule. Set
 `CLINIC_TIMEZONE` to an IANA timezone to override `Asia/Kolkata`. An unconfigured
-schedule uses 09:00–17:00, while a malformed schedule blocks new bookings.
+schedule uses 09:00-17:00, while a malformed schedule blocks new bookings.
 Fees are copied from the doctor's record at booking time. The dashboard counts
 completed fees as billed, and only completed visits marked paid as collected.
 
@@ -93,6 +92,8 @@ that status in the same write that changes the status and slot key. Older
 clients can omit the field and use the server's initial snapshot. Admin
 appointment removal archives the record. An active archived visit is cancelled
 and remains in patient history.
+
+## Legacy appointment ownership
 
 Patient access requires the matching immutable `patientId` or an unambiguous
 legacy `userId`. Doctor access requires the matching `doctorId`. Email matches
@@ -104,3 +105,19 @@ suffix). Run `node scripts/report-appointment-ownership.mjs` for counts. Add
 `--include-ids` only when appointment IDs are needed for follow-up. The script
 reads IDs and reports missing, invalid, or conflicting references. It performs
 no writes and never loads the application's database configuration.
+
+## Slot index audit and rehearsal
+
+Point `BOOKING_AUDIT_URI` at an isolated, credentials-free MongoDB instance on
+127.0.0.1 with an explicit port and a database named `mediconnect_audit`
+(an underscore suffix is allowed). The tool refuses non-loopback targets.
+
+- `npm run migrate:booking-slots` reports duplicates, malformed records,
+  ambiguous ownership, missing keys, and the index definition without writing.
+- Add `-- --include-ids` only when record IDs are needed for reconciliation.
+- On a disposable copy with booking writes stopped, `-- --apply --limit=100`
+  adds at most 100 missing keys. The report blocks writes on conflicting active
+  records or an incompatible index. It never deletes or reclassifies records.
+- Repeat the dry run and verify the record counts and index after each batch.
+  The current tool stops after 100,000 scanned records. Larger datasets need
+  a separately reviewed rehearsal plan.

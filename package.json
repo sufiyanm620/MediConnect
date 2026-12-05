@@ -15,7 +15,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --test test/baseline.test.mjs",
     "test:smoke": "node --test test/production-smoke.test.mjs",
-    "migrate:booking-slots": "node scripts/migrate-appointment-booking-slot-keys.mjs --apply"
+    "migrate:booking-slots": "node scripts/migrate-appointment-booking-slot-keys.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

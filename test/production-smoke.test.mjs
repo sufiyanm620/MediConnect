@@ -506,3 +506,67 @@ test("booking rejects invalid calendar dates, elapsed slots, and malformed sched
     await client.close();
   }
 });
+
+test("slot audits preserve history and bounded backfill can rerun safely", async () => {
+  const target = new URL(databaseUri);
+  target.pathname = "/mediconnect_audit_slots";
+  const client = new MongoClient(target.href, { directConnection: true });
+  const run = (args = []) => promisify(execFile)(process.execPath, [
+    "scripts/migrate-appointment-booking-slot-keys.mjs", ...args,
+  ], { cwd: project, env: { BOOKING_AUDIT_URI: target.href }, timeout: 10000 });
+  const report = async (args) => JSON.parse((await run(args)).stdout);
+  const docs = () => client.db().collection("appointments").find().sort({ _id: 1 }).toArray();
+  const fixture = {
+    patientId: "000000000000000000000001", userId: "000000000000000000000001",
+    doctorId: "000000000000000000000002", date: "2028-01-01",
+    fees: "INR 400", time: "13:00", status: "pending",
+  };
+  try {
+    const collection = client.db().collection("appointments");
+    await collection.insertMany([
+      { ...fixture }, { ...fixture, time: "13:30" }, { ...fixture, status: "cancelled" },
+    ]);
+    const original = await docs();
+    const before = await report();
+    assert.equal(before.mode, "dry-run");
+    assert.equal(before.records, 3);
+    assert.equal(before.needsBackfill, 2);
+    assert.equal(before.indexVerified, false);
+    assert.deepEqual(await docs(), original);
+
+    const first = await report(["--apply", "--limit=1"]);
+    assert.equal(first.updated, 1);
+    assert.equal(first.indexVerified, true);
+    const second = await report(["--apply"]);
+    assert.equal(second.updated, 1);
+    assert.equal((await report(["--apply"])).updated, 0);
+    const after = await docs();
+    assert.deepEqual(after.map(({ bookingSlotKey, ...row }) => {
+      if (row.status === "pending") assert.match(bookingSlotKey, /:01:(?:00|30) PM$/);
+      else assert.equal(bookingSlotKey, undefined);
+      return row;
+    }), original);
+    const slotIndex = (await collection.listIndexes().toArray()).find(({ name }) => name === "bookingSlotKey_1");
+    assert.equal(slotIndex.unique, true);
+    assert.deepEqual(slotIndex.key, { bookingSlotKey: 1 });
+    assert.deepEqual(slotIndex.partialFilterExpression, { bookingSlotKey: { $exists: true } });
+
+    await collection.insertMany([
+      { ...fixture, time: "01:00 PM" },
+      { ...fixture, date: "2028-02-31", userId: "000000000000000000000003" },
+    ]);
+    const problematic = await docs();
+    const flagged = await report();
+    assert.equal(flagged.records, 5);
+    assert.equal(flagged.duplicateSlots, 1);
+    assert.equal(flagged.malformed, 1);
+    assert.equal(flagged.ambiguousOwnership, 1);
+    await assert.rejects(run(["--apply"]), (error) => {
+      assert.equal(JSON.parse(error.stdout).updated, 0);
+      return error.code === 1;
+    });
+    assert.deepEqual(await docs(), problematic);
+  } finally {
+    await client.close();
+  }
+});
