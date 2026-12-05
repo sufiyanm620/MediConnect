@@ -3,7 +3,8 @@ import { accountFields, pickFields } from "@/lib/response-fields";
 import { limitAuth } from "@/lib/auth-store";
 import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
-import { clearAuthCookie, createRoleToken, setAuthCookie } from "@/lib/auth";
+import { setAuthCookie } from "@/lib/auth";
+import { createAccountToken, logoutAccountSession, sessionStoreError } from "@/lib/account-sessions";
 import Doctor from "@/models/Doctor";
 import { activeDoctorFilter } from "@/lib/doctor-state";
 import { doctorSessionFilter } from "@/lib/doctor-access";
@@ -61,14 +62,7 @@ export async function POST(req) {
       return jsonError("Invalid email or password", 401);
     }
 
-    const token = createRoleToken({
-      role: "doctor",
-      id,
-      doctorId: id,
-      email: doctor.email,
-      name: doctor.name,
-      sessionVersion,
-    });
+    const token = await createAccountToken("doctor", doctor);
     const response = NextResponse.json({
       message: "Login successful",
 
@@ -81,14 +75,10 @@ export async function POST(req) {
   } catch (error) {
     if (error instanceof InputError) return jsonError(error.message);
     operationEvent("auth_operation_failed", { role: "doctor", action: "login" });
-    return jsonError("Unable to sign in", 500);
+    return sessionStoreError(error) || jsonError("Unable to sign in", 500);
   }
 }
 
-export async function DELETE() {
-  const response = NextResponse.json({ message: "Logged out" });
-
-  clearAuthCookie(response, "doctorToken");
-
-  return response;
+export async function DELETE(req) {
+  return logoutAccountSession(req, "doctor");
 }

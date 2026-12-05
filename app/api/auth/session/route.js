@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api";
 import { verifyCookieRole } from "@/lib/auth";
 import { isActiveAdminSession } from "@/lib/admin-auth";
+import { isActiveAccountSession, sessionStoreError } from "@/lib/account-sessions";
 import { connectDB } from "@/lib/mongodb";
 import { roles } from "@/lib/role-routing";
 import { getDoctorSessionState } from "@/lib/doctor-access";
@@ -22,11 +23,14 @@ export async function GET(req) {
       if (!session) continue;
       if (expected === "admin") {
         if (!(await isActiveAdminSession(session))) continue;
-      } else if (expected === "doctor") {
-        if (!(await getDoctorSessionState(session))) continue;
       } else {
-        await connectDB();
-        if (!(await User.exists({ _id: session.id }))) continue;
+        if (!(await isActiveAccountSession(session))) continue;
+        if (expected === "doctor") {
+          if (!(await getDoctorSessionState(session))) continue;
+        } else {
+          await connectDB();
+          if (!(await User.exists({ _id: session.id }))) continue;
+        }
       }
       role = expected;
       break;
@@ -34,7 +38,7 @@ export async function GET(req) {
     return NextResponse.json({ role }, {
       headers: { "Cache-Control": "private, no-store" },
     });
-  } catch {
-    return jsonError("Unable to check session", 503);
+  } catch (error) {
+    return sessionStoreError(error) || jsonError("Unable to check session", 503);
   }
 }

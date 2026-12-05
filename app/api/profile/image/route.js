@@ -1,4 +1,4 @@
-import { verifyRoleRequest } from "@/lib/auth";
+import { getAccountRequestSession, sessionStoreError } from "@/lib/account-sessions";
 import { getDoctorSessionState } from "@/lib/doctor-access";
 import { limitAuth } from "@/lib/auth-store";
 import { connectDB } from "@/lib/mongodb";
@@ -15,9 +15,9 @@ export async function POST(req) {
   const roles = new URL(req.url).searchParams.getAll("role");
   const [role] = roles;
   if (roles.length !== 1 || (role !== "patient" && role !== "doctor")) return jsonError("Invalid image upload role");
-  const session = verifyRoleRequest(req, role);
-  if (!session) return jsonError("Authentication required", 401);
   try {
+    const session = await getAccountRequestSession(req, role);
+    if (!session) return jsonError("Authentication required", 401);
     await connectDB();
     if (!(await (role === "doctor" ? getDoctorSessionState(session) : User.exists({ _id: session.id })))) {
       return jsonError("Authentication required", 401);
@@ -32,6 +32,8 @@ export async function POST(req) {
     });
     return Response.json({ url }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
+    const unavailable = sessionStoreError(error);
+    if (unavailable) return unavailable;
     if (error instanceof BodyTooLarge) return jsonError("The image must be 3 MiB or smaller.", 413);
     if (error instanceof InvalidProfileImage) return jsonError(error.message);
     operationEvent("profile_upload_unavailable", { role });

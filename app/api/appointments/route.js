@@ -5,8 +5,8 @@ import Appointment from "@/models/Appointment";
 import Doctor from "@/models/Doctor";
 import User from "@/models/User";
 import { generateTimeSlots, isCalendarDate, isElapsedSlot, isPastDate, normalizeSlotTime } from "@/lib/appointment-slots";
-import { verifyAdminRequest } from "@/lib/admin-auth";
-import { verifyRoleRequest, verifyToken } from "@/lib/auth";
+import { getAdminRequestSession, verifyAdminRequest } from "@/lib/admin-auth";
+import { getAccountRequestSession, sessionStoreError } from "@/lib/account-sessions";
 import { roles } from "@/lib/role-routing";
 import { canonicalBookingSlot } from "@/lib/booking-slot";
 import { appointmentFields, pickFields } from "@/lib/response-fields";
@@ -48,6 +48,10 @@ function requestedRole(req) {
   return scopes.length === 1 && roles.includes(scopes[0]) ? scopes[0] : null;
 }
 
+function appointmentSession(req, role) {
+  return role === "admin" ? getAdminRequestSession(req) : getAccountRequestSession(req, role);
+}
+
 function appointmentFilter(actor, id) {
   if (actor === "patient") return patientOwnershipFilter(id);
   if (actor === "doctor") return doctorOwnershipFilter(id);
@@ -82,8 +86,8 @@ export async function GET(req) {
     if (!actor) return jsonError("A valid appointment scope is required");
     if (filterDoctorId && actor !== "admin") return jsonError("Admin access required", 403);
     if ((slotDoctor || slotDate) && actor !== "patient") return jsonError("Patient access required", 403);
-    const session = verifyRoleRequest(req, actor);
-    if (!session || (actor === "admin" && !(await verifyAdminRequest(req)))) {
+    const session = await appointmentSession(req, actor);
+    if (!session) {
       return jsonError("Authentication required", 401);
     }
     await connectDB();
@@ -154,7 +158,7 @@ export async function GET(req) {
     return NextResponse.json(items, { headers });
   } catch (error) {
     if (error instanceof PageInputError) return jsonError(error.message);
-    return jsonError("Unable to fetch appointments", 500);
+    return sessionStoreError(error) || jsonError("Unable to fetch appointments", 500);
   }
 }
 
@@ -164,7 +168,7 @@ export async function POST(req) {
     if (params.has("scope") && requestedRole(req) !== "patient") {
       return jsonError("Patient access required", 403);
     }
-    const patient = verifyToken(req);
+    const patient = await getAccountRequestSession(req, "patient");
 
     if (!patient) {
       return jsonError("Authentication required", 401);
@@ -179,13 +183,12 @@ export async function POST(req) {
     const input = validatedFields(body, bookingRules);
     const doctorName = input.doctor;
     const doctorId = input.doctorId;
-    const name = input.name || patient.name;
     const email = normalizeEmail(input.email) || patient.email;
     const date = input.appointmentDate || input.date;
     const time = normalizeSlotTime(input.appointmentTime || input.time);
     const symptoms = input.notes || input.symptoms;
 
-    if (!doctorName || !name || !email || !date || !symptoms) {
+    if (!doctorName || !email || !date || !symptoms) {
       return jsonError("All appointment fields are required");
     }
 
@@ -201,7 +204,7 @@ export async function POST(req) {
 
     await connectDB();
 
-    const user = await User.findById(patient.id).select("email");
+    const user = await User.findById(patient.id).select("name email");
 
     if (!user) {
       return jsonError("Patient account not found", 404);
@@ -210,6 +213,8 @@ export async function POST(req) {
     if (email !== user.email) {
       return jsonError("Cannot book for another account", 403);
     }
+    const name = input.name || user.name;
+    if (!name) return jsonError("All appointment fields are required");
 
     if (!(await slotsReady())) return jsonError("Appointment booking is temporarily unavailable", 503);
     const appointment = await reserveAppointment({ doctorId, patientId: patient.id, name, email, date, time, symptoms });
@@ -229,7 +234,7 @@ export async function POST(req) {
     }
     if (error instanceof DoctorOperationError) return jsonError(error.message, error.status);
 
-    return jsonError("Unable to create appointment", 500);
+    return sessionStoreError(error) || jsonError("Unable to create appointment", 500);
   }
 }
 
@@ -237,8 +242,8 @@ export async function PATCH(req) {
   try {
     const actor = requestedRole(req);
     if (!actor) return jsonError("A valid appointment scope is required");
-    const session = verifyRoleRequest(req, actor);
-    if (!session || (actor === "admin" && !(await verifyAdminRequest(req)))) {
+    const session = await appointmentSession(req, actor);
+    if (!session) {
       return jsonError("Authentication required", 401);
     }
 
@@ -347,7 +352,7 @@ export async function PATCH(req) {
       return jsonError("This appointment slot is already booked", 409);
     }
 
-    return jsonError("Unable to update appointment", 500);
+    return sessionStoreError(error) || jsonError("Unable to update appointment", 500);
   }
 }
 

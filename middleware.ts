@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { getPageRole, rolePages } from "@/lib/role-routing";
 import { clearAuthCookie, isAllowedMutation, verifyCookieRole } from "@/lib/auth";
 import { isActiveAdminSession } from "@/lib/admin-auth";
+import { isActiveAccountSession } from "@/lib/account-sessions";
 import { getDoctorSessionState } from "@/lib/doctor-access";
 
 function privatePage() {
@@ -24,22 +25,24 @@ export async function middleware(req: NextRequest) {
   const role = getPageRole(pathname);
   if (!role) return NextResponse.next();
   const session = verifyCookieRole(req, role);
-  if (session && role === "patient") return privatePage();
   if (session && role === "admin" && await isActiveAdminSession(session)) return privatePage();
-  if (session && role === "doctor") {
+  if (session && role !== "admin") {
     try {
-      const doctor = await getDoctorSessionState(session);
-      if (doctor) {
-        if (doctor.verificationStatus === "pending" &&
-            !["/doctor/profile", "/doctors/profile"].includes(pathname.replace(/\/+$/, ""))) {
-          const response = NextResponse.redirect(new URL("/doctors/profile", req.url));
-          response.headers.set("Cache-Control", "private, no-store");
-          return response;
+      if (await isActiveAccountSession(session)) {
+        if (role === "patient") return privatePage();
+        const doctor = await getDoctorSessionState(session);
+        if (doctor) {
+          if (doctor.verificationStatus === "pending" &&
+              !["/doctor/profile", "/doctors/profile"].includes(pathname.replace(/\/+$/, ""))) {
+            const response = NextResponse.redirect(new URL("/doctors/profile", req.url));
+            response.headers.set("Cache-Control", "private, no-store");
+            return response;
+          }
+          return privatePage();
         }
-        return privatePage();
       }
     } catch {
-      return new NextResponse("Unable to verify doctor session", {
+      return new NextResponse("Unable to verify session", {
         status: 503, headers: { "Cache-Control": "private, no-store" },
       });
     }

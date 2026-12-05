@@ -2,14 +2,14 @@ import { NextResponse } from "next/server";
 import { patientProfileFields, pickFields } from "@/lib/response-fields";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
-import { verifyToken } from "@/lib/auth";
+import { getAccountRequestSession, sessionStoreError } from "@/lib/account-sessions";
 import { jsonError, readJson } from "@/lib/api";
 import { InputError, patientProfileRules, validatedFields } from "@/lib/validation";
 
 
 export async function GET(req) {
   try {
-    const patient = verifyToken(req);
+    const patient = await getAccountRequestSession(req, "patient");
 
     if (!patient) {
       return jsonError("Authentication required", 401);
@@ -23,14 +23,14 @@ export async function GET(req) {
     }
 
     return NextResponse.json(pickFields(user, patientProfileFields));
-  } catch {
-    return jsonError("Unable to fetch profile", 500);
+  } catch (error) {
+    return sessionStoreError(error) || jsonError("Unable to fetch profile", 500);
   }
 }
 
 export async function PATCH(req) {
   try {
-    const patient = verifyToken(req);
+    const patient = await getAccountRequestSession(req, "patient");
 
     if (!patient) {
       return jsonError("Authentication required", 401);
@@ -60,6 +60,6 @@ export async function PATCH(req) {
     });
   } catch (error) {
     if (error instanceof InputError) return jsonError(error.message);
-    return jsonError("Unable to update profile", 500);
+    return sessionStoreError(error) || jsonError("Unable to update profile", 500);
   }
 }

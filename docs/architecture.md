@@ -114,11 +114,20 @@ The browser uses one HttpOnly cookie per role, Secure in production. JWTs are
 verified for signature, algorithm, role, lifetime, and account identity.
 Browser mutations require the trusted origin. An API client may send a bearer
 JWT without role cookies; mixing the two transports is rejected. Protected API
-routes check role and ownership independently of frontend middleware. Admin
-logout revokes the persisted session. Patient and doctor logout clear the cookie;
-copied patient JWTs and non-suspended doctor JWTs can remain valid until expiry.
-Doctor suspension revokes doctor access through an account-state check and a
-version increment. API responses use field allowlists and `private, no-store`.
+routes check role and ownership independently of page middleware. Each patient
+and doctor login creates a MongoDB record bound to a random session ID, role
+and immutable account ID, with the same expiry as the signed token. MongoDB
+does not store the JWT. Revoking the current session before clearing its cookie
+invalidates that token on every instance without logging out other devices.
+Cookie-free bearer requests use the same check and may revoke their own session
+through the role-specific logout endpoint. Browser admin sessions retain their
+existing separate revocation store. A TTL index reclaims expired account
+sessions; authorization checks expiry even before MongoDB physically removes the
+row. An unavailable account session store denies access, including on protected
+pages. Earlier stateless patient and doctor tokens are rejected; sign in again.
+Doctor suspension also checks the account state and increments its version, so
+sessions from before suspension cannot regain access after reinstatement.
+API responses use field allowlists and `private, no-store`.
 Do not use demo environments for real patient records.
 
 ## API map

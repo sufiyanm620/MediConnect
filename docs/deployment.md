@@ -41,7 +41,13 @@ authentication headers or signed provider requests as CI artifacts.
    permissions, and the same topology as the intended rollout. With DB-managed
    indexes, use `MONGODB_AUTO_INDEX=false` on the read-only verification
    instance. Verify the partial unique slot key index and TTL on
-   `admin_sessions.expiresAt` and `auth_rate_limits.expiresAt`.
+   `admin_sessions.expiresAt`, `account_sessions.expiresAt` and
+   `auth_rate_limits.expiresAt` (expireAfterSeconds: 0).
+   Provision the new account session index before allowing logins if auto-index
+   is disabled. Patient and doctor cookies from older releases require sign-in
+   again; no account or appointment records need migration. Avoid mixed-version
+   traffic during rollout. A rollback to old code restores stateless handling
+   unless old signing credentials are invalidated through an approved rotation.
 4. Run the isolated regression suite. Check both health routes and same-origin
    HTTPS handling. Liveness alone is not an acceptable release gate. Run the
    bounded appointment migration test on synthetic data through the smoke

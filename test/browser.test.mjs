@@ -66,11 +66,11 @@ for (const hostname of ["127.0.0.1", "localhost"]) {
       assert.equal(loginUrl.pathname, "/login");
       assert.equal(loginUrl.searchParams.get("next"), booking);
 
-      async function login(account, destination) {
-        await page.locator('input[type="email"]').fill(account.email);
-        await page.locator('input[type="password"]').fill(account.password);
-        await page.getByRole("button", { name: "Login", exact: true }).click();
-        await page.waitForURL(`${browserOrigin}${destination}`);
+      async function login(account, destination, view = page) {
+        await view.locator('input[type="email"]').fill(account.email);
+        await view.locator('input[type="password"]').fill(account.password);
+        await view.getByRole("button", { name: "Login", exact: true }).click();
+        await view.waitForURL(`${browserOrigin}${destination}`);
       }
       await login(patient, booking);
       await page.getByRole("heading", { name: "Reserve Visit" }).waitFor();
@@ -131,6 +131,22 @@ for (const hostname of ["127.0.0.1", "localhost"]) {
       const expected = ["adminToken", "doctorToken", "patientToken"];
       assert.deepEqual((await authCookies()).map(({ name }) => name).sort(), expected);
       assert.equal((await authCookies()).every(({ httpOnly, secure }) => httpOnly && secure), true);
+      const firstDevice = new Map((await authCookies()).map(({ name, value }) => [name, `${name}=${value}`]));
+      const otherDevice = await browser.newContext();
+      await otherDevice.route("**/*", (route) =>
+        route.request().url().startsWith(`${browserOrigin}/`) ? route.continue() : route.abort());
+      const otherPage = await otherDevice.newPage();
+      await otherPage.goto(browserOrigin + "/login");
+      await login(patient, "/appointments", otherPage);
+      await otherPage.goto(browserOrigin + "/doctor/login");
+      await login(doctor, "/doctor/dashboard", otherPage);
+      const secondDeviceStillWorks = async (path) => {
+        const result = await otherPage.evaluate((url) => fetch(url).then((response) => ({
+          status: response.status, cache: response.headers.get("cache-control"),
+        })), path);
+        assert.equal(result.status, 200);
+        assert.match(result.cache, /private, no-store/i);
+      };
 
       await page.getByRole("button", { name: "Logout" }).click();
       await page.waitForURL(`${browserOrigin}/admin/login`);
@@ -140,12 +156,16 @@ for (const hostname of ["127.0.0.1", "localhost"]) {
       await page.getByRole("button", { name: "Logout" }).click();
       await page.waitForURL(`${browserOrigin}/doctor/login`);
       assert.deepEqual((await authCookies()).map(({ name }) => name), ["patientToken"]);
+      await read(await requestTo(browserOrigin, "/api/doctors/me", { cookie: firstDevice.get("doctorToken") }), 401);
+      await secondDeviceStillWorks("/api/doctors/me");
 
       await page.goto(`${browserOrigin}/my-appointments`);
       await page.getByRole("button", { name: "Open profile menu" }).hover();
       await page.getByRole("button", { name: "Logout" }).click();
       await page.waitForURL(`${browserOrigin}/login`);
       assert.deepEqual(await authCookies(), []);
+      await read(await requestTo(browserOrigin, "/api/profile", { cookie: firstDevice.get("patientToken") }), 401);
+      await secondDeviceStillWorks("/api/profile");
     } finally {
       await browser.close();
     }

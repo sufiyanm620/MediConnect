@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { limitAuth } from "@/lib/auth-store";
-import { createToken, setAuthCookie } from "@/lib/auth";
+import { setAuthCookie } from "@/lib/auth";
+import { createAccountToken, sessionStoreError } from "@/lib/account-sessions";
 import { isValidEmail, jsonError, normalizeEmail, normalizeText, readJson } from "@/lib/api";
 import { connectDB } from "@/lib/mongodb";
 import { accountFields, pickFields } from "@/lib/response-fields";
@@ -54,11 +55,11 @@ export async function loginPatient(req, legacy = false) {
     }
     const response = NextResponse.json({ message: "Login successful", user: pickFields(user, accountFields),
       ...(legacy && { email: user.email, name: user.name }) });
-    setAuthCookie(response, "patientToken", createToken(user));
+    setAuthCookie(response, "patientToken", await createAccountToken("patient", user));
     return response;
   } catch (error) {
     if (error instanceof InputError) return jsonError(error.message);
     operationEvent("auth_operation_failed", { role: "patient", action: "login" });
-    return jsonError("Unable to sign in", 500);
+    return sessionStoreError(error) || jsonError("Unable to sign in", 500);
   }
 }

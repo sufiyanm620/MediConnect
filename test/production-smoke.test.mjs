@@ -121,8 +121,9 @@ test("patient, doctor and admin complete a synthetic appointment through the API
   assert.equal(profile.verification, "unrecorded");
   assert.equal(profile.canBook, true);
   const legacyToken = jwt.sign({ role: "doctor", id: created._id, email: doctor.email }, testSecret, { expiresIn: "1h" });
-  const legacySession = await read(await request("/api/doctors/me", { cookie: `doctorToken=${legacyToken}` }), 200);
-  assert.equal(legacySession.verification, "unrecorded");
+  await read(await request("/api/doctors/me", { cookie: `doctorToken=${legacyToken}` }), 401);
+  const doctorSession = await read(await request("/api/doctors/me", { cookie: doctorCookie }), 200);
+  assert.equal(doctorSession.verification, "unrecorded");
   assert.equal((await read(await request("/api/profile", { cookie: patientCookie }), 200)).email, patient.email);
 
   const date = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
@@ -200,17 +201,19 @@ test("patient, doctor and admin complete a synthetic appointment through the API
   }
 
   const logoutRoutes = { patient: "/api/users", doctor: "/api/doctors/login", admin: "/api/admin/login" };
+  let remaining = allCookies;
   for (const [role, path] of Object.entries(logoutRoutes)) {
-    const logout = await request(path, { method: "DELETE", cookie: allCookies });
+    const logout = await request(path, { method: "DELETE", cookie: remaining });
     await read(logout, 200);
     const cleared = logout.headers.getSetCookie();
     assert.equal(cleared.length, 1);
     assert.ok(cleared[0].startsWith(`${role}Token=;`));
     assert.match(cleared[0], /Max-Age=0/i);
-    const remaining = allCookies.split("; ").filter((cookie) => !cookie.startsWith(`${role}Token=`)).join("; ");
-    assert.deepEqual(await read(await request(`/api/auth/session?role=${role}`, { cookie: remaining }), 200), { role: null });
-    const otherRole = role === "doctor" ? "admin" : "doctor";
-    assert.deepEqual(await read(await request(`/api/auth/session?role=${otherRole}`, { cookie: remaining }), 200), { role: otherRole });
+    remaining = remaining.split("; ").filter((cookie) => !cookie.startsWith(`${role}Token=`)).join("; ");
+    assert.deepEqual(await read(await request(`/api/auth/session?role=${role}`, { cookie: allCookies }), 200), { role: null });
+    for (const otherRole of Object.keys(logoutRoutes).filter((name) => remaining.includes(`${name}Token=`))) {
+      assert.deepEqual(await read(await request(`/api/auth/session?role=${otherRole}`, { cookie: remaining }), 200), { role: otherRole });
+    }
   }
 }, { timeout: 60000 });
 
@@ -865,7 +868,9 @@ test("readiness distinguishes missing indexes, standalone MongoDB and database o
     const probe = new MongoClient(isolatedURI);
     try {
       await probe.db().collection("appointments").createIndex({ bookingSlotKey: 1 }, slotKeyIndex);
-      for (const name of ["admin_sessions", "auth_rate_limits"]) await probe.db().collection(name).createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+      for (const name of ["admin_sessions", "account_sessions", "auth_rate_limits"]) {
+        await probe.db().collection(name).createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+      }
     } finally {
       await probe.close();
     }
@@ -877,10 +882,24 @@ test("readiness distinguishes missing indexes, standalone MongoDB and database o
     await waitFor(server, "local readiness fixture", async () => (await request(live, { base })).ok);
     assert.deepEqual((await read(await request(ready, { base }), 503)).checks,
       { database: "ok", transactions: "unsupported", bookingIndex: "ok", authIndexes: "ok" });
+    const local = (path, options) => request(path, { ...options, base });
+    await read(await local("/api/users", { method: "POST", body: p }), 201);
+    const outageCookie = await login(local, "/api/auth/login", p, "patientToken");
+    await read(await local("/api/profile", { cookie: outageCookie }), 200);
     await stop(standalone);
     await delay(1100);
     assert.equal((await read(await request(ready, { base }), 503)).checks.database, "unavailable");
     assert.deepEqual(await read(await request(live, { base }), 200), { status: "alive" });
+    const blocked = await local("/api/profile", { cookie: outageCookie });
+    assert.match(blocked.headers.get("cache-control"), /private, no-store/i);
+    await read(blocked, 503);
+    const logout = await local("/api/users", { method: "DELETE", cookie: outageCookie });
+    assert.deepEqual(logout.headers.getSetCookie(), []);
+    await read(logout, 503);
+    const page = await local("/my-appointments", { cookie: outageCookie });
+    assert.equal(page.status, 503);
+    assert.match(page.headers.get("cache-control"), /private, no-store/i);
+    await page.body?.cancel();
   } finally {
     await Promise.all([stop(server), stop(standalone)]);
   }
@@ -937,4 +956,75 @@ test("booking trusts the live slot index even when a non-slot model index cannot
   } finally {
     try { await stop(fixture); } finally { await client.close(); }
   }
+});
+
+test("MongoDB revokes individual patient and doctor sessions across app instances and transports", { timeout: 45000 }, async () => {
+  const p = { ...patient, email: "session-patient@example.test" };
+  const d = { ...doctor, email: "session-doctor@example.test", name: "Session Doctor" };
+  await read(await request("/api/auth/signup", { method: "POST", body: p }), 201);
+  const client = new MongoClient(databaseUri, { directConnection: true });
+  const tokenValue = (cookie) => cookie.slice(cookie.indexOf("=") + 1);
+  const bearer = (cookie) => ({ authorization: `Bearer ${tokenValue(cookie)}`, base: secondUrl });
+  try {
+    const db = client.db();
+    await db.collection("doctors").insertOne({
+      name: d.name, email: d.email, password: await bcrypt.hash(d.password, 10), slug: "session-doctor",
+      specialization: "General physician", availability: "Available",
+    });
+    const sessions = db.collection("account_sessions");
+    assert.ok((await sessions.indexes()).some((index) => index.key.expiresAt === 1 && index.expireAfterSeconds === 0));
+
+    for (const { role, path, loginPath, logoutPath, account, pagePath } of [
+      { role: "patient", path: "/api/profile", loginPath: "/api/auth/login", logoutPath: "/api/users", account: p, pagePath: "/my-appointments" },
+      { role: "doctor", path: "/api/doctors/me", loginPath: "/api/doctors/login", logoutPath: "/api/doctors/login", account: d, pagePath: "/doctor/profile" },
+    ]) {
+      const cookieName = `${role}Token`;
+      const appointments = `/api/appointments?scope=${role}`;
+      const sessionPath = `/api/auth/session?role=${role}`;
+      const [first, second, expiring] = await Promise.all([
+        signIn(loginPath, account, cookieName), signIn(loginPath, account, cookieName), signIn(loginPath, account, cookieName),
+      ]);
+      assert.equal(new Set([first, second, expiring]).size, 3);
+      const [firstClaims, secondClaims, expiringClaims] = [first, second, expiring].map((value) => jwt.decode(tokenValue(value)));
+      assert.equal(firstClaims.id, secondClaims.id);
+      const document = await sessions.findOne({ _id: firstClaims.jti });
+      assert.deepEqual(document, {
+        _id: firstClaims.jti, role, accountId: firstClaims.id, expiresAt: new Date(firstClaims.exp * 1000),
+      });
+      const legacy = jwt.sign({ role, email: account.email, id: firstClaims.id }, testSecret, { expiresIn: 300 });
+      await read(await request(path, { cookie: `${cookieName}=${legacy}` }), 401);
+      await read(await request(path, { authorization: `Bearer ${legacy}` }), 401);
+      const valid = await request(path, bearer(first));
+      assert.match(valid.headers.get("cache-control"), /private, no-store/i);
+      await read(valid, 200);
+      await read(await request(logoutPath, { method: "DELETE", ...bearer(second), cookie: first }), 400);
+      await read(await request(logoutPath, { method: "DELETE", cookie: first }), 200);
+      assert.equal(await sessions.findOne({ _id: firstClaims.jti }), null);
+      for (const credentials of [{ cookie: first, base: secondUrl }, bearer(first)]) {
+        await read(await request(path, credentials), 401);
+        await read(await request(appointments, credentials), 401);
+        await read(await request(appointments, { ...credentials, method: "PATCH", body: {} }), 401);
+        await read(await request(`/api/profile/image?role=${role}`, { ...credentials, method: "POST" }), 401);
+      }
+      if (role === "patient") {
+        await read(await request(appointments, { ...bearer(first), method: "POST", body: {} }), 401);
+      }
+      assert.deepEqual(await read(await request(sessionPath, { cookie: first, base: secondUrl }), 200), { role: null });
+      const redirected = await request(pagePath, { cookie: first, base: secondUrl });
+      assert.equal(redirected.status, 307);
+      assert.match(redirected.headers.get("cache-control"), /private, no-store/i);
+      await redirected.body?.cancel();
+
+      await read(await request(path, bearer(second)), 200);
+      await read(await request(logoutPath, { ...bearer(second), method: "DELETE" }), 200);
+      await read(await request(path, { cookie: second }), 401);
+      assert.equal(await sessions.findOne({ _id: secondClaims.jti }), null);
+      await read(await request(path, bearer(expiring)), 200);
+      const { exp: _exp, iat: _iat, ...claims } = expiringClaims;
+      const expiredJwt = jwt.sign(claims, testSecret, { expiresIn: -1 });
+      await read(await request(path, { authorization: `Bearer ${expiredJwt}` }), 401);
+      await sessions.updateOne({ _id: expiringClaims.jti }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+      await read(await request(path, bearer(expiring)), 401);
+    }
+  } finally { await client.close(); }
 });

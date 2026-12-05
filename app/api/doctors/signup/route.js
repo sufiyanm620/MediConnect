@@ -5,7 +5,8 @@ import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
 import { generateTimeSlots } from "@/lib/appointment-slots";
 import Doctor from "@/models/Doctor";
-import { createRoleToken, setAuthCookie } from "@/lib/auth";
+import { setAuthCookie } from "@/lib/auth";
+import { createAccountToken, sessionStoreError } from "@/lib/account-sessions";
 import { doctorProfileUpdates } from "@/lib/doctor-profile";
 import { credentialRules, InputError, newPassword, validatedFields } from "@/lib/validation";
 import { operationEvent } from "@/lib/operations";
@@ -93,14 +94,7 @@ export async function POST(req) {
       source: "doctor-signup",
     });
 
-    const token = createRoleToken({
-      role: "doctor",
-      id: doctor._id.toString(),
-      doctorId: doctor._id.toString(),
-      email: doctor.email,
-      name: doctor.name,
-      sessionVersion: 0,
-    });
+    const token = await createAccountToken("doctor", doctor);
     const response = NextResponse.json(
       {
         message: "Doctor account created",
@@ -120,6 +114,7 @@ export async function POST(req) {
     }
 
     operationEvent("auth_operation_failed", { role: "doctor", action: "signup" });
+    if (sessionStoreError(error)) return jsonError("Account created. Please sign in when authentication is available.", 503);
     return jsonError("Unable to create account", 500);
   }
 }

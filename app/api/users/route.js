@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { accountFields, pickFields } from "@/lib/response-fields";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
-import { clearAuthCookie } from "@/lib/auth";
+import { logoutAccountSession } from "@/lib/account-sessions";
 import { verifyAdminRequest } from "@/lib/admin-auth";
 import { findPage, pageResult, PageInputError, readPage } from "@/lib/pagination";
 import { jsonError } from "@/lib/api";
@@ -33,10 +33,6 @@ export async function PUT(req) {
   return loginPatient(req, true);
 }
 
-export async function DELETE() {
-  const response = NextResponse.json({ message: "Logged out" });
-
-  clearAuthCookie(response, "patientToken");
-
-  return response;
+export async function DELETE(req) {
+  return logoutAccountSession(req, "patient");
 }

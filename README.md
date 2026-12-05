@@ -114,16 +114,17 @@ The booking slot migration is dry-run by default. See the audit procedure below.
 - Browser mutations must come from the same origin. For a reverse proxy that
   rewrites the application origin as seen by Next.js, set the server-only
   `AUTH_ALLOWED_ORIGIN` to the exact public origin (scheme, host, and port).
-- Role-specific logout expires that cookie and clears legacy authentication
-  storage. Admin tokens also carry an opaque session ID checked against MongoDB.
-  Admin logout revokes the same token across app instances. Existing admin
-  sessions from before this change require a new sign-in. Patient and doctor
-  JWTs remain stateless until their original expiry.
+- Role-specific browser logout revokes the current MongoDB session, expires
+  its cookie and clears legacy authentication storage. Patient and doctor
+  logins each get a separate session; signing out does not affect another device
+  or role. A copied token stops working as soon as logout succeeds. Patient
+  and doctor sessions issued before this change require a fresh sign-in;
+  no account or appointment data is migrated.
 - Sign-in and signup limit attempts per normalized email and per role in fixed
   windows. MongoDB increments the counters atomically and shares them across
-  route aliases and app instances. Old counters and admin sessions use TTL
+  route aliases and app instances. Old counters and account/admin sessions use TTL
   indexes. Authentication fails closed if the shared store is unavailable.
-  Align instance clocks and grant the app permission to create the two TTL
+  Align instance clocks and provision the three auth TTL
   indexes before enabling traffic.
 
 ## Profile photos
@@ -146,7 +147,7 @@ references must be local assets or HTTPS links to public-looking hostnames.
 
 - `/api/health/live` reports that Next.js can respond without using MongoDB.
   `/api/health/ready` returns `200` only when MongoDB responds, a read-only
-  transaction works, the booking slot index matches, and both auth TTL indexes
+  transaction works, the booking slot index matches, and all three auth TTL indexes
   are present. Otherwise it returns `503`. Both responses are non-cacheable;
   readiness coalesces probes and reuses results for at most one second per instance.
 - Booking checks the slot index and transaction topology before each applicable
