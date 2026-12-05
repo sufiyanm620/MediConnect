@@ -14,7 +14,10 @@
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --test test/baseline.test.mjs",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include='lib/**/*.js' --test-coverage-include='services/profile-image-upload.js' test/baseline.test.mjs",
     "test:smoke": "node --test test/production-smoke.test.mjs",
+    "test:browser": "node --test test/browser.test.mjs",
+    "test:browser:install": "playwright-core install chromium",
     "migrate:booking-slots": "node scripts/migrate-appointment-booking-slot-keys.mjs"
   },
   "dependencies": {
@@ -40,6 +43,7 @@
     "autoprefixer": "^10.4.27",
     "eslint": "^9",
     "eslint-config-next": "^15.5.29",
+    "playwright-core": "1.65.2",
     "postcss": "^8.5.23",
     "tailwindcss": "^4.2.2",
     "typescript": "^5.9.3"

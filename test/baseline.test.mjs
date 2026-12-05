@@ -14,6 +14,62 @@ import { readJsonObject } from "../lib/request-body.js";
 import { appointmentUpdateRules, patientProfileRules, validatedFields } from "../lib/validation.js";
 import { cloudinaryDelivery, isNewProfileImage, profileImageSource } from "../lib/profile-image.js";
 import { sanitizeProfileImage, sendCloudinaryImage } from "../services/profile-image-upload.js";
+import { createRoleToken, isAllowedMutation, verifyRoleRequest } from "../lib/auth.js";
+import jwt from "jsonwebtoken";
+
+
+test("expired expected-role cookies cannot borrow another role's active session", (t) => {
+  const key = "synthetic-unit-signing-material";
+  const prior = process.env.AUTH_SECRET;
+  const priorAdmin = process.env.ADMIN_EMAIL;
+  process.env.AUTH_SECRET = key;
+  process.env.ADMIN_EMAIL = "unit-admin@example.test";
+  t.after(() => {
+    if (prior === undefined) delete process.env.AUTH_SECRET;
+    else process.env.AUTH_SECRET = prior;
+    if (priorAdmin === undefined) delete process.env.ADMIN_EMAIL;
+    else process.env.ADMIN_EMAIL = priorAdmin;
+  });
+  const roles = ["patient", "doctor", "admin"];
+  const sessions = new Map(roles.map((role) => {
+    const payload = { role, id: "1234567890abcdef12345678", email: `unit-${role}@example.test` };
+    return [role, { signed: createRoleToken(payload), expired: jwt.sign(payload, key, { expiresIn: -1 }) }];
+  }));
+  for (const expected of roles) {
+    const cookies = new Map(roles.map((role) => [role + "Token", {
+      value: sessions.get(role)[role === expected ? "expired" : "signed"],
+    }]));
+    assert.equal(verifyRoleRequest({ headers: new Headers(), cookies }, expected), null);
+    for (const other of roles.filter((role) => role !== expected)) {
+      assert.equal(verifyRoleRequest({ headers: new Headers(), cookies }, other)?.role, other);
+    }
+    const headers = new Headers({ authorization: `Bearer ${sessions.get(expected).signed}` });
+    assert.equal(verifyRoleRequest({ headers, cookies }, expected), null);
+    assert.equal(verifyRoleRequest({ headers, cookies: new Map() }, expected)?.role, expected);
+  }
+});
+
+test("browser mutations enforce the expected origin without trusting a forwarded host", (t) => {
+  const priorOrigin = process.env.AUTH_ALLOWED_ORIGIN;
+  delete process.env.AUTH_ALLOWED_ORIGIN;
+  t.after(() => {
+    if (priorOrigin === undefined) delete process.env.AUTH_ALLOWED_ORIGIN;
+    else process.env.AUTH_ALLOWED_ORIGIN = priorOrigin;
+  });
+  const cookies = new Map([["patientToken", { value: "synthetic-cookie" }]]);
+  const check = (values, roleCookies = cookies) => isAllowedMutation({
+    method: "PATCH", headers: new Headers({ host: "clinic.example.test:8443", ...values }), cookies: roleCookies,
+    nextUrl: new URL("https://server.example.test/api/profile"),
+  });
+  assert.equal(check({ origin: "https://clinic.example.test:8443", "sec-fetch-site": "same-origin" }), true);
+  assert.equal(check({ origin: "https://outside.example.test", "x-forwarded-host": "outside.example.test" }), false);
+  assert.equal(check({ origin: "https://clinic.example.test:8443", "sec-fetch-site": "cross-site" }), false);
+  assert.equal(check({}), false);
+  assert.equal(check({}, new Map()), true);
+  process.env.AUTH_ALLOWED_ORIGIN = "https://public.example.test";
+  assert.equal(check({ origin: "https://public.example.test" }), true);
+  assert.equal(check({ origin: "https://clinic.example.test:8443" }), false);
+});
 
 test("profile photos reject disguised files and upload only sanitized images to the configured provider", async (t) => {
   const width = 1600, height = 1200;
