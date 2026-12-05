@@ -10,6 +10,7 @@ independent licence verification, or payment processing.
 
 - [Architecture, data, and endpoint guide](docs/architecture.md)
 - [Testing, CI, and synthetic performance](docs/verification.md)
+- [Deployment rehearsal and rollback](docs/deployment.md)
 
 ## Local setup
 
