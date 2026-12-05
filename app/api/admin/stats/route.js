@@ -15,11 +15,12 @@ export async function GET(req) {
 
     await connectDB();
 
+    const visible = { archivedAt: { $exists: false } };
     const [doctors, appointments, patients, latestBookings] = await Promise.all([
       Doctor.estimatedDocumentCount(),
-      Appointment.estimatedDocumentCount(),
+      Appointment.countDocuments(visible),
       User.estimatedDocumentCount(),
-      Appointment.find({}).select(adminAppointmentFields.join(" ")).sort({ createdAt: -1 }).limit(5).lean(),
+      Appointment.find(visible).select(adminAppointmentFields.join(" ")).sort({ createdAt: -1 }).limit(5).lean(),
     ]);
 
     return NextResponse.json({

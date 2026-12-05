@@ -34,11 +34,11 @@ export default function AdminAppointments() {
       .finally(() => setLoading(false));
   }, []);
 
-  const updateAppointment = async (id: string, nextStatus: string) => {
+  const updateAppointment = async (id: string, nextStatus: string, expectedStatus: string) => {
     const res = await fetch("/api/appointments?scope=admin", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status: nextStatus }),
+      body: JSON.stringify({ id, status: nextStatus, expectedStatus }),
     });
 
     if (!res.ok) {
@@ -108,7 +108,7 @@ export default function AdminAppointments() {
                             <button
                               className="round-action"
                               type="button"
-                              onClick={() => updateAppointment(appointment._id, "approved")}
+                              onClick={() => updateAppointment(appointment._id, "approved", appointment.status)}
                               title="Approve"
                             >
                               ✓
@@ -116,7 +116,7 @@ export default function AdminAppointments() {
                             <button
                               className="round-action"
                               type="button"
-                              onClick={() => updateAppointment(appointment._id, "rejected")}
+                              onClick={() => updateAppointment(appointment._id, "rejected", appointment.status)}
                               title="Reject"
                             >
                               ×

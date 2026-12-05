@@ -8,6 +8,7 @@ import { generateTimeSlots, isPastDate } from "@/lib/appointment-slots";
 import { verifyAdminRequest } from "@/lib/admin-auth";
 import { verifyRoleRequest, verifyToken } from "@/lib/auth";
 import { roles } from "@/lib/role-routing";
+import { activeBookingStatuses, buildBookingSlotKey, hasSlotKeyIndex } from "@/lib/booking-slot";
 import { appointmentFields, pickFields } from "@/lib/response-fields";
 import { doctorOwnershipFilter, patientOwnershipFilter } from "@/lib/appointment-ownership";
 import {
@@ -18,7 +19,29 @@ import {
   readJson,
 } from "@/lib/api";
 
-const activeBookingStatuses = ["pending", "approved"];
+let slotIndexCheck;
+
+async function ensureSlotIndex() {
+  slotIndexCheck ??= (async () => {
+    await Appointment.init();
+    if (!hasSlotKeyIndex(await Appointment.collection.listIndexes().toArray())) {
+      throw new Error("Appointment slot index is unavailable");
+    }
+  })().catch((error) => {
+    slotIndexCheck = undefined;
+    throw error;
+  });
+  await slotIndexCheck;
+}
+
+async function slotsReady() {
+  try {
+    await ensureSlotIndex();
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function requestedRole(req) {
   const scopes = new URL(req.url).searchParams.getAll("scope");
@@ -35,10 +58,6 @@ async function accountExists(actor, session) {
   if (actor === "admin") return true;
   if (!mongoose.Types.ObjectId.isValid(session.id)) return false;
   return Boolean(await (actor === "doctor" ? Doctor : User).exists({ _id: session.id }));
-}
-
-function buildBookingSlotKey(doctorId, date, time) {
-  return `${doctorId}:${date}:${time}`;
 }
 
 function isActiveBookingStatus(status) {
@@ -126,8 +145,8 @@ export async function GET(req) {
       });
     }
 
-    const query = actor === "admin" && requestedEmail
-      ? { email: requestedEmail }
+    const query = actor === "admin"
+      ? { archivedAt: { $exists: false }, ...(requestedEmail && { email: requestedEmail }) }
       : appointmentFilter(actor, session.id);
 
     const fields = appointmentFields[actor];
@@ -212,6 +231,8 @@ export async function POST(req) {
       return jsonError("Invalid appointment time slot");
     }
 
+    if (!(await slotsReady())) return jsonError("Appointment booking is temporarily unavailable", 503);
+
     const duplicate = await Appointment.findOne({
       status: { $in: activeBookingStatuses },
       doctorId: doctor._id.toString(),
@@ -278,6 +299,7 @@ export async function PATCH(req) {
 
     const id = normalizeText(body.id);
     const status = normalizeText(body.status);
+    const expectedStatus = body.expectedStatus === undefined ? undefined : normalizeText(body.expectedStatus);
     const rating = Number(body.rating);
     const review = normalizeText(body.review);
 
@@ -292,12 +314,16 @@ export async function PATCH(req) {
     if (status && !appointmentStatuses.has(status)) {
       return jsonError("Invalid appointment status");
     }
+    if (expectedStatus !== undefined && !appointmentStatuses.has(expectedStatus)) {
+      return jsonError("Invalid expected appointment status");
+    }
 
     await connectDB();
     if (!(await accountExists(actor, session))) return jsonError("Authentication required", 401);
     const filter = { _id: id, ...appointmentFilter(actor, session.id) };
+    if (actor === "admin") filter.archivedAt = { $exists: false };
 
-    const currentAppointment = await Appointment.findOne(filter);
+    const currentAppointment = await Appointment.findOne(filter).lean();
 
     if (!currentAppointment) {
       return jsonError("Appointment not found", 404);
@@ -308,13 +334,16 @@ export async function PATCH(req) {
         return jsonError("Only completed appointments can be rated", 409);
       }
 
-      currentAppointment.rating = Math.min(5, Math.max(1, rating));
-      currentAppointment.review = review;
-      await currentAppointment.save();
+      const updated = await Appointment.findOneAndUpdate(
+        { ...filter, status: "completed" },
+        { $set: { rating: Math.min(5, Math.max(1, rating)), review } },
+        { new: true, runValidators: true }
+      ).lean();
+      if (!updated) return jsonError("Appointment changed. Refresh and try again.", 409);
 
       return NextResponse.json({
         message: "Review saved",
-        appointment: pickFields(currentAppointment, appointmentFields[actor]),
+        appointment: pickFields(updated, appointmentFields[actor]),
       });
     }
 
@@ -322,27 +351,36 @@ export async function PATCH(req) {
       return jsonError("Appointment status is required");
     }
 
-    if (!canMoveStatus(currentAppointment.status, status, actor)) {
+    const fromStatus = expectedStatus ?? currentAppointment.status;
+    if (currentAppointment.status !== fromStatus) {
+      return jsonError("Appointment changed. Refresh and try again.", 409);
+    }
+    if (!canMoveStatus(fromStatus, status, actor)) {
       return jsonError("Invalid appointment status transition", 409);
     }
 
-    currentAppointment.status = status;
-
+    const update = { $set: { status } };
     if (isActiveBookingStatus(status)) {
-      currentAppointment.bookingSlotKey = buildBookingSlotKey(
+      if (!(await slotsReady())) return jsonError("Appointment booking is temporarily unavailable", 503);
+      update.$set.bookingSlotKey = buildBookingSlotKey(
         currentAppointment.doctorId,
         currentAppointment.appointmentDate || currentAppointment.date,
         currentAppointment.appointmentTime || currentAppointment.time
       );
     } else {
-      currentAppointment.bookingSlotKey = undefined;
+      update.$unset = { bookingSlotKey: "" };
     }
 
-    await currentAppointment.save();
+    const updated = await Appointment.findOneAndUpdate(
+      { ...filter, status: fromStatus },
+      update,
+      { new: true, runValidators: true }
+    ).lean();
+    if (!updated) return jsonError("Appointment changed. Refresh and try again.", 409);
 
     return NextResponse.json({
       message: "Appointment updated",
-      appointment: pickFields(currentAppointment, appointmentFields[actor]),
+      appointment: pickFields(updated, appointmentFields[actor]),
     });
   } catch (error) {
     if (isDuplicateBookingSlotError(error)) {
@@ -376,13 +414,20 @@ export async function DELETE(req) {
     }
 
     await connectDB();
-    const result = await Appointment.deleteOne({ _id: id });
+    const filter = { _id: id, archivedAt: { $exists: false } };
+    const current = await Appointment.findOne(filter).select("status").lean();
+    if (!current) return jsonError("Appointment not found", 404);
 
-    if (result.deletedCount === 0) {
-      return jsonError("Appointment not found", 404);
-    }
+    const fields = { archivedAt: new Date() };
+    if (isActiveBookingStatus(current.status)) fields.status = "cancelled";
+    const result = await Appointment.updateOne(
+      { ...filter, status: current.status },
+      { $set: fields, $unset: { bookingSlotKey: "" } },
+      { runValidators: true }
+    );
+    if (!result.modifiedCount) return jsonError("Appointment changed. Refresh and try again.", 409);
 
-    return NextResponse.json({ message: "Deleted" });
+    return NextResponse.json({ message: "Appointment archived" });
   } catch {
     return jsonError("Unable to delete appointment", 500);
   }

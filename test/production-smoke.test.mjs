@@ -415,3 +415,60 @@ test("appointment ownership and response fields are isolated across accounts", a
   assert.equal(report.flagged, 2);
   assert.deepEqual(report.counts, { conflictingPatientIds: 1, missingOrInvalidPatientId: 1 });
 });
+
+test("MongoDB serializes identical bookings and competing status transitions", async () => {
+  const patientCookie = await signIn("/api/users", patient, "patientToken", "PUT");
+  const doctorCookie = await signIn("/api/doctors/login", doctor, "doctorToken");
+  const adminCookie = await signIn("/api/admin/login", admin, "adminToken");
+  const profile = await read(await request("/api/doctors/smoke-doctor"), 200);
+  const date = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
+  const slot = `${profile._id}:${date}:09:00 AM`;
+  const appointment = { doctor: doctor.name, doctorId: profile._id, date, time: "09:00 AM", symptoms: "Synthetic race test" };
+  const book = () => request("/api/appointments?scope=patient", {
+    method: "POST", cookie: patientCookie, body: appointment,
+  });
+  const transition = (id, status, expectedStatus, role = "doctor") =>
+    request(`/api/appointments?scope=${role}`, {
+      method: "PATCH", cookie: role === "doctor" ? doctorCookie : patientCookie,
+      body: { id, status, expectedStatus },
+    });
+  const client = new MongoClient(databaseUri, { directConnection: true });
+  try {
+    const collection = client.db().collection("appointments");
+    const results = await Promise.all(Array.from({ length: 8 }, book));
+    assert.deepEqual(results.map((response) => response.status).sort(), [201, ...Array(7).fill(409)]);
+    const { id } = await results.find(({ status }) => status === 201).json();
+    const pending = await collection.findOne({ bookingSlotKey: slot });
+    assert.equal(String(pending._id), id);
+    assert.equal(pending.status, "pending");
+
+    const competing = await Promise.all([
+      transition(id, "approved", "pending"),
+      transition(id, "rejected", "pending"),
+    ]);
+    assert.deepEqual(competing.map((response) => response.status).sort(), [200, 409]);
+    const afterRace = await collection.findOne({ _id: pending._id });
+    if (afterRace.status === "approved") {
+      assert.equal(afterRace.bookingSlotKey, slot);
+      await read(await transition(id, "cancelled", "pending", "patient"), 409);
+      await read(await transition(id, "cancelled", "approved", "patient"), 200);
+    } else {
+      assert.equal(afterRace.status, "rejected");
+    }
+    assert.equal("bookingSlotKey" in await collection.findOne({ _id: pending._id }), false);
+    const again = await read(await book(), 201);
+    await read(await transition(again.id, "rejected", "pending"), 200);
+    assert.equal(await collection.countDocuments({ bookingSlotKey: slot }), 0);
+    const final = await read(await book(), 201);
+    await read(await transition(final.id, "completed", "pending"), 409);
+    await read(await request("/api/appointments?scope=admin", {
+      method: "DELETE", cookie: adminCookie, body: { id: final.id },
+    }), 200);
+    assert.equal(await collection.countDocuments({ bookingSlotKey: slot }), 0);
+    assert.equal(await collection.countDocuments({ doctorId: profile._id, date }), 3);
+    const history = await read(await request("/api/appointments?scope=patient", { cookie: patientCookie }), 200);
+    assert.equal(history.find((row) => row._id === final.id)?.status, "cancelled");
+  } finally {
+    await client.close();
+  }
+});

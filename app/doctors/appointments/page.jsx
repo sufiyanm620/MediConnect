@@ -23,11 +23,11 @@ export default function Appointments() {
       .finally(() => setLoading(false));
   }, []);
 
-  const updateAppointment = async (id, nextStatus) => {
+  const updateAppointment = async (id, nextStatus, expectedStatus) => {
     const res = await fetch("/api/appointments?scope=doctor", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status: nextStatus }),
+      body: JSON.stringify({ id, status: nextStatus, expectedStatus }),
     });
 
     if (!res.ok) {
@@ -97,14 +97,14 @@ export default function Appointments() {
                             <button
                               className="round-action"
                               type="button"
-                              onClick={() => updateAppointment(appointment._id, "rejected")}
+                              onClick={() => updateAppointment(appointment._id, "rejected", appointment.status)}
                             >
                               ×
                             </button>
                             <button
                               className="round-action accept"
                               type="button"
-                              onClick={() => updateAppointment(appointment._id, "approved")}
+                              onClick={() => updateAppointment(appointment._id, "approved", appointment.status)}
                             >
                               ✓
                             </button>
@@ -113,7 +113,7 @@ export default function Appointments() {
                           <button
                             className="outline-button compact-button rounded-md"
                             type="button"
-                            onClick={() => updateAppointment(appointment._id, "completed")}
+                            onClick={() => updateAppointment(appointment._id, "completed", appointment.status)}
                           >
                             Complete
                           </button>

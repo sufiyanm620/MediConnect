@@ -62,12 +62,12 @@ export default function MyAppointments() {
     [activeTab, appointments]
   );
 
-  const cancelAppointment = async (id: string) => {
+  const cancelAppointment = async (id: string, expectedStatus: string) => {
     const toastId = toast.loading("Cancelling appointment...");
     const res = await fetch("/api/appointments?scope=patient", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status: "cancelled" }),
+      body: JSON.stringify({ id, status: "cancelled", expectedStatus }),
     });
 
     if (!res.ok) {
@@ -173,7 +173,7 @@ export default function MyAppointments() {
                     <button
                       className="danger-button rounded-md"
                       type="button"
-                      onClick={() => cancelAppointment(appointment._id)}
+                      onClick={() => cancelAppointment(appointment._id, appointment.status)}
                     >
                       Cancel appointment
                     </button>

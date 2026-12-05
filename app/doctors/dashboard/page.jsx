@@ -45,12 +45,12 @@ export default function Dashboard() {
     };
   }, [appointments]);
 
-  const updateAppointment = async (id, nextStatus) => {
+  const updateAppointment = async (id, nextStatus, expectedStatus) => {
     const toastId = toast.loading("Updating appointment...");
     const res = await fetch("/api/appointments?scope=doctor", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status: nextStatus }),
+      body: JSON.stringify({ id, status: nextStatus, expectedStatus }),
     });
 
     if (!res.ok) {
@@ -115,14 +115,14 @@ export default function Dashboard() {
                       <button
                         className="round-action"
                         type="button"
-                        onClick={() => updateAppointment(appointment._id, "rejected")}
+                        onClick={() => updateAppointment(appointment._id, "rejected", appointment.status)}
                       >
                         ×
                       </button>
                       <button
                         className="round-action accept"
                         type="button"
-                        onClick={() => updateAppointment(appointment._id, "approved")}
+                        onClick={() => updateAppointment(appointment._id, "approved", appointment.status)}
                       >
                         ✓
                       </button>
