@@ -7,7 +7,7 @@ import { verificationLabel } from "../../../lib/doctor-state";
 import { LoadError, PageControls, useListPage } from "../../components/list-page";
 import { ProfilePhoto } from "../../components/profile-photo";
 
-const labels = { verify: "Verify", suspend: "Suspend", reinstate: "Reinstate", archive: "Archive" };
+const labels = { verify: "Approve listing", suspend: "Suspend", reinstate: "Reinstate", archive: "Archive" };
 
 export default function DoctorList() {
   const page = useListPage("/api/admin/doctors");
@@ -84,6 +84,7 @@ export default function DoctorList() {
                       event.preventDefault();
                       updateDoctor(doctor, { action: pending.action, reason });
                     }}>
+                      {pending.action === "verify" && <p>Listing approval does not confirm a medical licence.</p>}
                       <label className="auth-field">
                         <span>Reason for {labels[pending.action].toLowerCase()}</span>
                         <textarea value={reason} onChange={(event) => setReason(event.target.value)} required maxLength={500} />

@@ -7,7 +7,6 @@ import { getAdminRequestSession } from "@/lib/admin-auth";
 import { changeDoctorState, DoctorOperationError, lifecycleActions } from "@/lib/doctor-lifecycle";
 import { publicDoctorFilter } from "@/lib/doctor-state";
 import { listDoctors } from "@/services/doctor-directory";
-import { publicReviewSummary } from "@/services/appointment-reads";
 import {
   jsonError,
   readJson,
@@ -33,11 +32,9 @@ export async function GET(req, { params }) {
     }
 
     if (new URL(req.url).searchParams.get("details") === "1") {
-      const [{ items }, summary] = await Promise.all([
-        listDoctors(new URLSearchParams({ specialty: doctor.specialization, omit: doctor.slug || "", limit: "6" })),
-        publicReviewSummary(doctor),
-      ]);
-      return NextResponse.json({ ...doctorResponse(doctor), ...summary, related: items.filter(({ _id }) => _id !== String(doctor._id)).slice(0, 5) });
+      const { items } = await listDoctors(new URLSearchParams({ specialty: doctor.specialization, omit: doctor.slug || "", limit: "6" }));
+      return NextResponse.json({ ...doctorResponse(doctor), reviews: [],
+        related: items.filter(({ _id }) => _id !== String(doctor._id)).slice(0, 5) });
     }
     return NextResponse.json(doctorResponse(doctor));
   } catch {

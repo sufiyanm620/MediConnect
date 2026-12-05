@@ -14,7 +14,7 @@ import { doctorOwnershipFilter, patientOwnershipFilter } from "@/lib/appointment
 import { doctorSessionFilter, getDoctorSessionState } from "@/lib/doctor-access";
 import { DoctorOperationError, doctorTransaction, lockDoctor } from "@/lib/doctor-lifecycle";
 import { canBookDoctor, publicDoctorFilter } from "@/lib/doctor-state";
-import { appointmentPage, dashboardAppointments, doctorPatientPage, historyStatus, publicReviewSummary } from "@/services/appointment-reads";
+import { appointmentPage, dashboardAppointments, doctorPatientPage, historyStatus } from "@/services/appointment-reads";
 import { PageInputError, readPage } from "@/lib/pagination";
 import { canMoveStatus } from "@/lib/appointment-transitions";
 import { currentClinicClock, heldTimes, isActiveBookingStatus, isDuplicateBookingSlotError, reserveAppointment } from "@/services/booking";
@@ -76,11 +76,7 @@ export async function GET(req) {
     const slotDate = normalizeText(searchParams.get("slotDate"));
     const filterDoctorId = normalizeText(searchParams.get("doctorId"));
     const reviewsDoctor = normalizeText(searchParams.get("reviewsDoctor"));
-    if (reviewsDoctor) {
-      await connectDB();
-      const doctor = await Doctor.findOne({ name: reviewsDoctor, ...publicDoctorFilter }).select("name rating").lean();
-      return NextResponse.json(doctor ? (await publicReviewSummary(doctor)).reviews : []);
-    }
+    if (reviewsDoctor) return NextResponse.json([]);
 
     const actor = requestedRole(req);
     if (!actor) return jsonError("A valid appointment scope is required");

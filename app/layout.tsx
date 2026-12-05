@@ -4,7 +4,7 @@ import { LegacyAuthCleanup } from "./components/session";
 
 export const metadata = {
   title: "MediNova AI",
-  description: "AI-powered healthcare and doctor appointment platform",
+  description: "Doctor directory and appointment requests",
 };
 
 export default function RootLayout({

@@ -204,7 +204,7 @@ test("Chrome: pending profile, admin approval, booking, suspension and appointme
     await page.getByLabel("Password").fill(fixture.password);
     await page.getByRole("button", { name: "Create doctor account" }).click();
     await page.waitForURL(baseUrl + "/doctors/profile");
-    await statusLabel("Pending verification").waitFor();
+    await statusLabel("Listing approval pending").waitFor();
     await page.getByLabel("About").fill("Synthetic browser profile");
     await page.getByRole("button", { name: /save profile/i }).click();
     await page.locator(".form-status").getByText("Profile updated.", { exact: true }).waitFor();
@@ -214,9 +214,9 @@ test("Chrome: pending profile, admin approval, booking, suspension and appointme
     await signInBrowser("/admin/login", admin, "/admin/dashboard");
     await page.goto(baseUrl + "/admin/doctor-list");
     const card = page.locator(".doctor-admin-card").filter({ has: page.getByRole("heading", { name: fixture.name }) });
-    await card.getByText("Pending verification", { exact: true }).waitFor();
-    await trigger("Verify", card);
-    await card.getByText("Approved by clinic admin", { exact: true }).waitFor();
+    await card.getByText("Listing approval pending", { exact: true }).waitFor();
+    await trigger("Approve listing", card);
+    await card.getByText("Listing approved by clinic admin", { exact: true }).waitFor();
     const toggle = async (state) => {
       const [response] = await Promise.all([
         page.waitForResponse((res) => /^\/api\/doctors\/[0-9a-f]+$/.test(new URL(res.url()).pathname) &&
@@ -228,7 +228,8 @@ test("Chrome: pending profile, admin approval, booking, suspension and appointme
     };
     await toggle(false);
     await page.goto(baseUrl + publicPath);
-    await statusLabel("Approved by clinic admin").waitFor();
+    await statusLabel("Listing approved by clinic admin").waitFor();
+    await statusLabel("Listing approval does not confirm a medical licence.").waitFor();
     await statusLabel("Not available for booking.").waitFor();
     await page.goto(baseUrl + "/admin/doctor-list");
     await toggle(true);
@@ -409,6 +410,7 @@ test("Chrome: dashboard appointment controls work at mobile and desktop widths",
           }
           async function capture(role) {
             if (width === 390 && process.env.BROWSER_SCREENSHOT_DIR) {
+              await page.evaluate(() => window.scrollTo(0, 0));
               await page.screenshot({ path: `${process.env.BROWSER_SCREENSHOT_DIR}/after-${role}-390.png`, animations: "disabled" });
             }
           }
@@ -439,7 +441,7 @@ test("Chrome: dashboard appointment controls work at mobile and desktop widths",
   }
 });
 
-test("Chrome: old profile images load and offline photo upload errors do not block editing", async () => {
+test("Chrome: old images load, private patient uploads are disabled, and doctor upload errors do not block edits", async () => {
   const browser = await launchBrowser();
   try {
     const context = await browser.newContext();
@@ -460,16 +462,74 @@ test("Chrome: old profile images load and offline photo upload errors do not blo
     await page.getByRole("button", { name: "Login", exact: true }).click();
     await page.waitForURL(baseUrl + "/appointments");
     await page.goto(baseUrl + "/profile");
+    await page.getByText("New patient photos are unavailable.").waitFor();
+    assert.equal(await page.locator('input[type="file"]').count(), 0);
+    assert.equal(await page.getByLabel("Profile image URL").count(), 0);
+    await page.getByLabel("Phone").fill("5550199");
+    await page.getByRole("button", { name: "Save profile", exact: true }).click();
+    await page.locator(".form-status.success").getByText("Profile updated.", { exact: true }).waitFor();
+
+    await page.goto(baseUrl + "/doctor/login");
+    await page.locator('input[type="email"]').fill(doctor.email);
+    await page.locator('input[type="password"]').fill(doctor.password);
+    await page.getByRole("button", { name: "Login", exact: true }).click();
+    await page.waitForURL(baseUrl + "/doctor/dashboard");
+    await page.goto(baseUrl + "/doctors/profile");
     const input = page.locator('input[type="file"]');
     await input.setInputFiles({ name: "synthetic.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg/>") });
     await page.getByRole("alert").getByText("Choose a JPEG, PNG, or WebP image up to 3 MiB.").waitFor();
     const png = await sharp({ create: { width: 16, height: 16, channels: 3, background: "#336699" } }).png().toBuffer();
     await input.setInputFiles({ name: "synthetic.png", mimeType: "image/png", buffer: png });
     await page.getByRole("alert").getByText("Photo upload is unavailable. Please try again later.").waitFor();
-    await page.getByLabel("Phone").fill("5550199");
+    await page.getByLabel("About").fill("Synthetic doctor profile edit.");
     await page.getByRole("button", { name: "Save profile" }).click();
     await page.locator(".form-status.success").getByText("Profile updated.", { exact: true }).waitFor();
   } finally {
     await browser.close();
   }
 }, { timeout: 45000 });
+
+test("Chrome: factual homepage and doctor profile; appointment feedback stays private", { timeout: 45000 }, async () => {
+  const client = new MongoClient(stack.uri, { directConnection: true });
+  const visitDate = "2025-02-15";
+  try {
+    const db = client.db();
+    const [user, clinician] = await Promise.all([
+      db.collection("users").findOne({ email: patient.email }, { projection: { _id: 1 } }),
+      db.collection("doctors").findOne({ email: doctor.email }, { projection: { _id: 1 } }),
+    ]);
+    await db.collection("appointments").insertOne({
+      userId: String(user._id), name: patient.name, email: patient.email, doctor: doctor.name,
+      doctorId: String(clinician._id), date: visitDate, time: "11:30 AM", status: "completed", createdAt: new Date(),
+    });
+  } finally { await client.close(); }
+  const browser = await launchBrowser();
+  try {
+    const context = await browser.newContext();
+    await context.route("**/*", (route) =>
+      route.request().url().startsWith(baseUrl + "/") ? route.continue() : route.abort());
+    const page = await context.newPage();
+    await page.goto(baseUrl + "/");
+    await page.getByRole("heading", { name: "Doctor directory and appointment requests" }).waitFor();
+    assert.doesNotMatch(await page.locator("main").innerText(),
+      /AI-powered|AI assistant|96%|10k\+|Aisha Khan|Nikita Rao|trusted by care teams/i);
+    await page.goto(baseUrl + "/login");
+    await page.locator('input[type="email"]').fill(patient.email);
+    await page.locator('input[type="password"]').fill(patient.password);
+    await page.getByRole("button", { name: "Login", exact: true }).click();
+    await page.waitForURL(baseUrl + "/appointments");
+    await page.goto(baseUrl + "/my-appointments");
+    await page.getByRole("button", { name: "Completed", exact: true }).click();
+    await page.locator(".appointment-row").filter({ hasText: visitDate }).getByRole("button", { name: "Details" }).click();
+    const save = page.getByRole("button", { name: "Save private feedback" });
+    assert.equal(await save.isDisabled(), true);
+    await page.getByLabel("Rating", { exact: true }).selectOption("4");
+    const privateText = "Synthetic private feedback about a demo visit.";
+    await page.getByLabel("Private feedback (optional)", { exact: true }).fill(privateText);
+    await save.click();
+    await page.getByText("Private feedback saved.", { exact: true }).waitFor();
+    await page.goto(baseUrl + "/doctors/smoke-doctor");
+    await page.getByText("Listing approval does not confirm a medical licence.").waitFor();
+    assert.doesNotMatch(await page.locator("main").innerText(), /patient reviews|average rating|synthetic private feedback/i);
+  } finally { await browser.close(); }
+});

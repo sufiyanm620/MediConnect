@@ -12,7 +12,7 @@ export default function Profile() {
   const [doctor, setDoctor] = useState(null);
   const [original, setOriginal] = useState(null);
   const [version, setVersion] = useState(0);
-  const photo = useProfilePhoto("doctor");
+  const photo = useProfilePhoto();
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
 
@@ -84,7 +84,7 @@ export default function Profile() {
                   className="rounded-md object-cover"
                 />
                 <label className="outline-button compact-button cursor-pointer">
-                  Upload photo
+                  Upload public profile photo
                   <input
                     className="hidden"
                     type="file"

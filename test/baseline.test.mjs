@@ -142,7 +142,8 @@ test("appointment transition policy keeps patient and doctor powers distinct", (
 test("doctor verification, access and appointment availability are independent", () => {
   assert.deepEqual(doctorState({}), { verification: "unrecorded", account: "active", availability: "Available" });
   assert.equal(verificationLabel("unrecorded"), "Verification not recorded");
-  assert.equal(verificationLabel("verified"), "Approved by clinic admin");
+  assert.equal(verificationLabel("verified"), "Listing approved by clinic admin");
+  assert.equal(verificationLabel("pending"), "Listing approval pending");
   assert.equal(canBookDoctor({}), true);
   for (const verificationStatus of [undefined, "pending", "verified"]) {
     assert.equal(canBookDoctor({ verificationStatus, availability: "Unavailable" }), false);

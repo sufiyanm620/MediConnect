@@ -164,6 +164,13 @@ test("patient, doctor and admin complete a synthetic appointment through the API
     method: "PATCH", cookie: allCookies, body: { id, rating: 5, review: "Synthetic review" },
   }), 200);
   assert.equal(review.appointment.rating, 5);
+  const privateHistory = await read(await request("/api/appointments?scope=patient&tab=completed", { cookie: patientCookie }), 200);
+  assert.equal(privateHistory.find((row) => row._id === id)?.review, "Synthetic review");
+  const publicDetails = await read(await request(`/api/doctors/${slug}?details=1`), 200);
+  assert.deepEqual(publicDetails.reviews, []);
+  assert.equal(publicDetails.rating, profile.rating);
+  assert.equal(JSON.stringify(publicDetails).includes("Synthetic review"), false);
+  assert.equal(JSON.stringify(publicDetails).includes(patient.name), false);
   const stats = await read(await request("/api/admin/stats", { cookie: adminCookie }), 200);
   assert.equal(stats.appointments, 1);
   assert.equal(stats.patients, 1);
@@ -316,7 +323,7 @@ test("appointment ownership and response fields are isolated across accounts", a
   const doctorPublic = await read(await request(`/api/doctors/${otherDoctorProfile.slug}`), 200);
   for (const field of ["email", "address", "password"]) assert.equal(field in doctorPublic, false);
   const reviews = await read(await request(`/api/appointments?reviewsDoctor=${encodeURIComponent(doctor.name)}`), 200);
-  assert.deepEqual(reviews, [{ name: "Patient", rating: 5, review: "Synthetic review" }]);
+  assert.deepEqual(reviews, []);
   await read(await request("/api/admin/seed"), 401);
 
   const { stdout } = await promisify(execFile)(process.execPath, ["scripts/report-appointment-ownership.mjs"], {
@@ -723,6 +730,7 @@ test("bounded pages are stable and dashboard totals cover every matching appoint
     const list = await request("/api/appointments?scope=patient&tab=completed&limit=2", { cookie });
     const first = await read(list, 200);
     assert.equal(first.length, 2);
+    assert.ok(first.every((row) => row.rating === 3));
     const next = await read(await request(`/api/appointments?scope=patient&tab=completed&limit=2&after=${list.headers.get("x-next-cursor")}`, { cookie }), 200);
     assert.ok(next.every((row) => !first.some(({ _id }) => _id === row._id)));
     const patientStats = await read(await request("/api/appointments?scope=patient&view=dashboard", { cookie }), 200);
@@ -732,8 +740,8 @@ test("bounded pages are stable and dashboard totals cover every matching appoint
     assert.ok(after.metrics.billed.includes("INR 4,075.5"));
     assert.ok(after.metrics.collected.includes("INR 247"));
     const details = await read(await request("/api/doctors/smoke-doctor?details=1"), 200);
-    assert.ok(details.rating > 3 && details.rating < 3.1);
-    assert.equal(details.reviews.length, 8);
+    assert.equal(details.rating, d.rating);
+    assert.deepEqual(details.reviews, []);
 
     const bench = client.db("mediconnect_smoke_explain");
     const doctors = bench.collection("doctors");
@@ -799,20 +807,40 @@ test("profile image uploads require the expected session and reject unsafe reque
   const p = { ...patient, email: "image-patient@example.test" };
   await read(await request("/api/users", { method: "POST", body: p }), 201);
   const cookie = await signIn("/api/users", p, "patientToken", "PUT");
-  const path = "/api/profile/image?role=patient";
+  const clinician = { ...doctor, email: "image-doctor@example.test", name: "Image Doctor" };
+  const client = new MongoClient(databaseUri, { directConnection: true });
+  try {
+    const db = client.db();
+    await db.collection("doctors").insertOne({
+      name: clinician.name, email: clinician.email, password: await bcrypt.hash(clinician.password, 10), slug: "image-doctor",
+    });
+    await db.collection("users").updateOne({ email: p.email }, { $set: { image: "/imagegroup.avif" } });
+  } finally { await client.close(); }
+  const doctorCookie = await signIn("/api/doctors/login", clinician, "doctorToken");
+  const path = "/api/profile/image?role=doctor";
+  const patientPath = "/api/profile/image?role=patient";
   const post = (data, type, session, origin = baseUrl, url = path) => fetch(new URL(url, baseUrl), {
     method: "POST", body: data, headers: { "Content-Type": type, Origin: origin, ...(session && { Cookie: session }) },
   });
   await read(await post("not an image", "image/png"), 401);
-  await read(await post("not an image", "image/png", cookie, baseUrl, "/api/profile/image?role=doctor"), 401);
-  await read(await post("<svg/>", "image/svg+xml", cookie), 415);
-  await read(await post("not an image", "image/png", cookie, "https://outside.example.test"), 403);
-  await read(await post("not an image", "image/png", cookie), 400);
-  await read(await post(Buffer.alloc(3 * 1024 * 1024 + 1), "image/png", cookie), 413);
+  await read(await post("not an image", "image/png", cookie), 401);
+  await read(await post("<svg/>", "image/svg+xml", doctorCookie), 415);
+  await read(await post("not an image", "image/png", doctorCookie, "https://outside.example.test"), 403);
+  await read(await post("not an image", "image/png", doctorCookie), 400);
+  await read(await post(Buffer.alloc(3 * 1024 * 1024 + 1), "image/png", doctorCookie), 413);
   const valid = await sharp({ create: { width: 16, height: 16, channels: 3, background: "#aabbcc" } }).png().toBuffer();
-  const unavailable = await read(await post(valid, "image/png", cookie), 503);
+  const unavailable = await read(await post(valid, "image/png", doctorCookie), 503);
   assert.deepEqual(Object.keys(unavailable), ["error"]);
+  const blocked = await post(valid, "image/png", cookie, baseUrl, patientPath);
+  assert.match(blocked.headers.get("cache-control"), /private, no-store/i);
+  await read(blocked, 403);
+  await read(await post(valid, "image/png", doctorCookie, baseUrl, patientPath), 401);
   await read(await request("/api/profile", { method: "PATCH", cookie, body: { image: "javascript:void(0)" } }), 400);
+  await read(await request("/api/profile", { method: "PATCH", cookie, body: { image: "https://images.example.test/synthetic.png" } }), 403);
+  const kept = await read(await request("/api/profile", { method: "PATCH", cookie, body: { image: "/imagegroup.avif", phone: "5550108" } }), 200);
+  assert.equal(kept.profile.image, "/imagegroup.avif");
+  assert.equal(kept.profile.phone, "5550108");
+  assert.equal((await read(await request("/api/profile", { cookie }), 200)).image, "/imagegroup.avif");
   assert.ok((await request("/imagegroup.avif")).ok);
 });
 
@@ -1020,8 +1048,7 @@ test("MongoDB revokes individual patient and doctor sessions across app instance
       await read(await request(path, { cookie: second }), 401);
       assert.equal(await sessions.findOne({ _id: secondClaims.jti }), null);
       await read(await request(path, bearer(expiring)), 200);
-      const { exp: _exp, iat: _iat, ...claims } = expiringClaims;
-      const expiredJwt = jwt.sign(claims, testSecret, { expiresIn: -1 });
+      const expiredJwt = jwt.sign({ ...expiringClaims, exp: Math.floor(Date.now() / 1000) - 1 }, testSecret);
       await read(await request(path, { authorization: `Bearer ${expiredJwt}` }), 401);
       await sessions.updateOne({ _id: expiringClaims.jti }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
       await read(await request(path, bearer(expiring)), 401);

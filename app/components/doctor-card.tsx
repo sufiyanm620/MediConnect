@@ -24,7 +24,7 @@ export default function DoctorCard({ doctor }: { doctor: DoctorCardProps }) {
       <div className="doctor-card-body">
         <div className="doctor-card-meta">
           <span className="available">{doctor.availability}</span>
-          {doctor.canBook ? <span className="pill">Available today</span> : null}
+          {doctor.canBook ? <span className="pill">Accepting requests</span> : null}
           {isFeatured ? <span className="pill">Featured</span> : null}
         </div>
         <h3>{doctor.name}</h3>

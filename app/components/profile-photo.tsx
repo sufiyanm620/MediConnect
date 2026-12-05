@@ -24,7 +24,7 @@ export function ProfilePhoto({ src, alt, allowPreview = false, ...props }: Omit<
     onError={() => setFailed(source)} />;
 }
 
-export function useProfilePhoto(role: "patient" | "doctor") {
+export function useProfilePhoto() {
   const [preview, setPreview] = useState("");
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
@@ -54,7 +54,7 @@ export function useProfilePhoto(role: "patient" | "doctor") {
     setPreview(objectURL.current);
     setUploading(true);
     try {
-      const { data } = await requestJson<{ url: string }>(`/api/profile/image?role=${role}`, {
+      const { data } = await requestJson<{ url: string }>("/api/profile/image?role=doctor", {
         method: "POST", headers: { "Content-Type": file.type }, body: file, signal: request.signal,
       });
       if (request.signal.aborted) return;

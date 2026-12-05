@@ -10,15 +10,9 @@ import { verificationLabel } from "../../../lib/doctor-state";
 import { LoadError, useJsonResource } from "../../components/list-page";
 import { ProfilePhoto } from "../../components/profile-photo";
 
-type Review = {
-  name: string;
-  rating: number;
-  review?: string;
-};
-
 export default function DoctorProfile() {
   const params = useParams<{ slug: string }>();
-  const profile = useJsonResource<Doctor & { related: Doctor[]; reviews: Review[] }>(`/api/doctors/${encodeURIComponent(params.slug)}?details=1`);
+  const profile = useJsonResource<Doctor & { related: Doctor[] }>(`/api/doctors/${encodeURIComponent(params.slug)}?details=1`);
   const doctor = profile.data;
 
   if (!doctor) {
@@ -36,8 +30,7 @@ export default function DoctorProfile() {
     );
   }
 
-  const { related, reviews } = doctor;
-  const averageRating = doctor.rating == null ? "-" : Number(doctor.rating).toFixed(1);
+  const { related } = doctor;
   const initials = doctor.name
     .split(" ")
     .filter(Boolean)
@@ -73,8 +66,8 @@ export default function DoctorProfile() {
             </p>
             <p className="mb-4 flex flex-wrap gap-2">
               <span className="pill">{verificationLabel(doctor.verification)}</span>
-              <span className="pill">★ {averageRating} average rating</span>
             </p>
+            <p className="profile-copy mb-4">Listing approval does not confirm a medical licence.</p>
             <strong>About ⓘ</strong>
             <p className="profile-copy">{doctor.focus}</p>
             <p className="fee-line">Appointment fee: {doctor.fees}</p>
@@ -87,27 +80,9 @@ export default function DoctorProfile() {
               Book an appointment
             </Link>
           ) : <p className="form-status">Not available for booking.</p>}
-          <Link href="/appointments" className="outline-button compact-button rounded-md">
-            Write Review
+          <Link href="/my-appointments" className="outline-button compact-button rounded-md">
+            My appointments
           </Link>
-        </div>
-
-        <div className="booking-slots">
-          <h2>Patient reviews</h2>
-          <div className="booking-list">
-            {reviews.length === 0 ? (
-              <p className="form-status">No reviews yet. Reviews can be added from completed appointments.</p>
-            ) : null}
-            {reviews.map((review, index) => (
-              <article className="booking-row" key={index}>
-                <div>
-                  <strong>{review.name}</strong>
-                  <span>Rating: ★ {review.rating}</span>
-                  <p className="profile-copy">{review.review || "No written review"}</p>
-                </div>
-              </article>
-            ))}
-          </div>
         </div>
       </section>
 
@@ -115,7 +90,7 @@ export default function DoctorProfile() {
         <div className="page-shell">
           <div className="section-heading">
             <h2>Related Doctors</h2>
-            <p>More MediNova AI doctors with similar care expertise.</p>
+            <p>Other listings in this specialty.</p>
           </div>
           <div className="doctor-grid">
             {related.map((entry) => (

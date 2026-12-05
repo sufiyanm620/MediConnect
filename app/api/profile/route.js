@@ -42,9 +42,14 @@ export async function PATCH(req) {
       return jsonError("Invalid request body");
     }
 
-    const updates = validatedFields(body, patientProfileRules);
+    const { image, ...updates } = validatedFields(body, patientProfileRules);
 
     await connectDB();
+    if (image !== undefined) {
+      const current = await User.findById(patient.id).select("image").lean();
+      if (!current) return jsonError("Profile not found", 404);
+      if (image !== (current.image || "")) return jsonError("Patient photo updates are unavailable.", 403);
+    }
     const user = await User.findByIdAndUpdate(patient.id, { $set: updates }, {
       new: true,
       runValidators: true,

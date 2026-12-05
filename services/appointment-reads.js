@@ -1,8 +1,6 @@
 import Appointment from "@/models/Appointment";
-import Doctor from "@/models/Doctor";
 import { appointmentFields, pickFields } from "@/lib/response-fields";
 import { findPage, pageFilter, pageResult } from "@/lib/pagination";
-import { doctorOwnershipFilter } from "@/lib/appointment-ownership";
 import { summarizeBilling } from "@/lib/appointment-billing";
 
 const order = { createdAt: -1, _id: -1 };
@@ -74,23 +72,4 @@ export async function dashboardAppointments(query, actor, clinicDate) {
   ]);
   return { metrics: { ...(summary.counts[0] || { appointments: 0, today: 0, pending: 0 }),
     patients: summary.patients[0]?.total ?? 0, ...summarizeBilling(billing) }, recent: rows.map((row) => pickFields(row, fields)) };
-}
-
-export async function publicReviewSummary(doctor) {
-  const id = doctor._id.toString();
-  const identity = [doctorOwnershipFilter(id)];
-  // Only include unattributed legacy snapshots when the name identifies one doctor.
-  if (await Doctor.countDocuments({ name: doctor.name }).limit(2) === 1) {
-    identity.push({ doctorId: { $in: [null, ""] }, doctor: doctor.name });
-  }
-  const [result] = await Appointment.aggregate([
-    { $match: { $or: identity, status: "completed", rating: { $gte: 1, $lte: 5 } } },
-    { $project: { rating: 1, review: 1, createdAt: 1 } },
-    { $facet: {
-      summary: [{ $group: { _id: null, average: { $avg: "$rating" } } }],
-      recent: [{ $sort: order }, { $limit: 8 }],
-    } },
-  ]).option({ maxTimeMS: 4500 });
-  return { rating: result.summary[0]?.average ?? doctor.rating,
-    reviews: result.recent.map((row) => ({ name: "Patient", ...pickFields(row, ["rating", "review"]) })) };
 }

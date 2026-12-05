@@ -71,14 +71,15 @@ Appointments store immutable account identifiers and snapshot fields for display
 The partial unique slot index covers records with `bookingSlotKey`; historical
 terminal rows are not required to hold a key. Legacy `userId` is accepted only
 when it does not conflict with a recorded patient ID. Ambiguous doctor snapshots
-are marked separately for admins and do not grant doctor access. Auth throttles
-and admin sessions use separate TTL collections; expiry also has to pass in code.
+are marked separately for admins and do not grant doctor access. Auth throttles,
+admin sessions and patient/doctor sessions use separate TTL collections; expiry
+also has to pass in code.
 
 ## User flows and concurrency
 
-- Guests can discover public doctors, view profiles, and see anonymous reviews.
+- Guests can discover public doctors and view their profiles.
 - Patients sign in to book available slots, see their appointment history, cancel
-  active visits, and review completed ones.
+  active visits, and save private feedback for completed ones.
 - Doctors can edit their own profile. Eligible doctors see their appointments
   and change the status of visits they own.
 - Admins manage accounts, view appointment and patient summaries, and take
@@ -138,13 +139,13 @@ Do not use demo environments for real patient records.
 | `/api/auth/signup`, `/api/auth/login` | POST patient registration and login aliases |
 | `/api/auth/session` | GET verifies browser cookies, with optional `role`; explicitly scoped requests never borrow another role |
 | `/api/profile` | GET/PATCH the signed-in patient's profile |
-| `/api/profile/image?role=...` | POST raw JPEG, PNG or WebP for the expected patient or doctor session |
+| `/api/profile/image?role=...` | POST raw JPEG, PNG or WebP for a verified doctor session; new patient uploads disabled |
 | `/api/doctors` | GET public directory; POST/PATCH admin creation and availability |
 | `/api/doctors/[id]` | GET public by ID/slug, optionally `details=1`; PATCH admin profile/lifecycle; DELETE admin archive |
 | `/api/doctors/signup`, `/api/doctors/login` | POST pending registration / doctor login; DELETE doctor logout on login route |
 | `/api/doctors/me` | GET/PATCH expected doctor's own profile, including pending accounts |
 | `/api/appointments` | GET scoped history, dashboard or availability; POST patient booking; PATCH role-scoped status/review; DELETE admin archival |
-| `/api/appointments?reviewsDoctor=...` | GET bounded public anonymous reviews |
+| `/api/appointments?reviewsDoctor=...` | Legacy public array; intentionally empty |
 | `/api/admin/login`, `/api/admin/stats`, `/api/admin/doctors`, `/api/admin/seed` | Admin login/logout, protected stats/listing, and protected no-op seed status |
 | `/api/health/live`, `/api/health/ready` | GET coarse liveness and database readiness with no account data |
 
@@ -164,8 +165,16 @@ browser's IP to the image host; unrecognized historical images are not proxied
 by the server. The app has one configured admin identity. No regulatory
 compliance, retention program, or clinical suitability has been verified.
 
-Existing homepage numbers (including appointment, satisfaction, and clinic
-counts), the AI-oriented hero/care claims, testimonials, and similar copy are
-demo content, not measured service metrics or verified endorsements. Review
-them separately before representing the application publicly. This phase does
-not change branding or visual copy.
+The public site retains its existing MediNova AI branding as the name of this
+portfolio demo. It does not claim AI functionality, independently verified
+medical licences, reported outcomes, or endorsements.
+
+Public review defaults: both public response shapes are retained with empty
+review arrays. Profile `rating`, when present for compatibility, is legacy
+listing metadata, not a patient-derived average, and is not shown publicly in
+the UI. Existing feedback stays in the appointment record and is available
+only through the owning patient's private history. Before introducing public
+aggregates, approve opt-in, moderation, withdrawal, suppression for small
+groups, and exclusion of archived or ambiguous legacy records. Do not infer
+consent for old feedback. Similarly, any private photo storage/proxy rollout
+or removal of historical hosted media needs separate approval.

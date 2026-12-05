@@ -5,7 +5,7 @@ import type { FormEvent } from "react";
 import toast from "react-hot-toast";
 import Footer from "../components/Footer";
 import Navbar from "../components/navbar";
-import { ProfilePhoto, useProfilePhoto } from "../components/profile-photo";
+import { ProfilePhoto } from "../components/profile-photo";
 
 type ProfileForm = {
   name: string;
@@ -16,7 +16,6 @@ type ProfileForm = {
   dob: string;
   address: string;
   medicalHistory: string;
-  image: string;
 };
 
 const emptyProfile: ProfileForm = {
@@ -28,7 +27,6 @@ const emptyProfile: ProfileForm = {
   dob: "",
   address: "",
   medicalHistory: "",
-  image: "",
 };
 
 export default function PatientProfilePage() {
@@ -38,7 +36,6 @@ export default function PatientProfilePage() {
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
-  const photo = useProfilePhoto("patient");
   const [savedImage, setSavedImage] = useState("");
   const [status, setStatus] = useState({ type: "", message: "" });
 
@@ -65,7 +62,6 @@ export default function PatientProfilePage() {
           dob: data.dob || "",
           address: data.address || "",
           medicalHistory: data.medicalHistory || "",
-          image: data.image || "",
         };
         setForm(values);
         setOriginal(values);
@@ -105,8 +101,6 @@ export default function PatientProfilePage() {
 
     setStatus({ type: "success", message: "Profile updated." });
     setOriginal(form);
-    setSavedImage(data.profile?.image || form.image);
-    photo.clearPreview();
     toast.success("Profile updated.", { id: toastId });
     } catch {
       setStatus({ type: "error", message: "Unable to save profile. Please try again." });
@@ -148,31 +142,7 @@ export default function PatientProfilePage() {
             ) : (
               <div className="profile-orb">{initials}</div>
             )}
-            {photo.preview ? (
-              <div className="text-center text-sm text-[#9fb0c7]">
-                <span>Preview ready</span>
-                <ProfilePhoto
-                  src={photo.preview}
-                  allowPreview
-                  alt="Profile preview"
-                  width={72}
-                  height={72}
-                  className="mx-auto mt-2 h-[72px] w-[72px] rounded-full object-cover"
-                />
-              </div>
-            ) : null}
-            <label className="outline-button compact-button cursor-pointer">
-              Upload photo
-              <input
-                className="hidden"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                disabled={saving}
-                onChange={(event) => { void photo.upload(event.target.files?.[0], (url) => updateField("image", url)); event.target.value = ""; }}
-              />
-            </label>
-            {photo.uploading && <p role="status">Uploading photo...</p>}
-            {photo.error && <p className="form-status error" role="alert">{photo.error}</p>}
+            <p className="text-center text-sm">New patient photos are unavailable.</p>
             <p className="text-center text-sm text-[#6b7280]">{form.email}</p>
           </div>
           <form className="glass-card auth-form grid gap-4 p-6 md:grid-cols-2" onSubmit={handleSubmit}>
@@ -210,10 +180,6 @@ export default function PatientProfilePage() {
               <span>Date of birth</span>
               <input type="date" value={form.dob} onChange={(e) => updateField("dob", e.target.value)} />
             </label>
-            <label className="auth-field">
-              <span>Profile image URL</span>
-              <input value={form.image} onChange={(e) => updateField("image", e.target.value)} />
-            </label>
             <label className="auth-field md:col-span-2">
               <span>Address</span>
               <textarea value={form.address} onChange={(e) => updateField("address", e.target.value)} />
@@ -226,7 +192,7 @@ export default function PatientProfilePage() {
               />
             </label>
             {status.message ? <p className={`form-status ${status.type}`}>{status.message}</p> : null}
-            <button className="primary-button auth-submit sticky bottom-4 md:col-span-2" type="submit" disabled={saving || photo.uploading}>
+            <button className="primary-button auth-submit sticky bottom-4 md:col-span-2" type="submit" disabled={saving}>
               {saving ? "Saving..." : "Save profile"}
             </button>
           </form>

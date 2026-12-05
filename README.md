@@ -90,8 +90,8 @@ The booking slot migration is dry-run by default. See the audit procedure below.
   and computed sorts are bounded in output but can still scan matching rows.
 - Appointment dashboards use `view=dashboard` to return role-scoped totals
   and bounded recent lists. Paid and unpaid fee snapshots remain distinct.
-  Public profiles use `details=1` for related doctors and aggregate review
-  ratings without exposing patient identities.
+  Public profiles use `details=1` for related doctors. No patient feedback
+  text, author, individual rating, or review-derived aggregate is published.
 - The MongoDB client is reused per warm application instance. The pool starts
   with zero idle connections and caps at 15 per server by default. Set
   `MONGODB_MAX_POOL_SIZE` between 1 and 100 only after sizing for the database
@@ -129,9 +129,11 @@ The booking slot migration is dry-run by default. See the audit procedure below.
 
 ## Profile photos
 
-Both profile editors upload through `/api/profile/image`. The server verifies
-the expected session, caps input at 3 MiB, validates JPEG/PNG/WebP bytes, strips
-image metadata during re-encoding, and sends a signed request to Cloudinary.
+Only doctors upload through `/api/profile/image` for their directory profiles.
+The server verifies the expected session, caps input at 3 MiB, validates
+JPEG/PNG/WebP bytes, strips image metadata, and signs the Cloudinary upload.
+New patient uploads and image URL changes are disabled. The patient profile
+preserves existing references; previously public URLs are not made private.
 Configure the three server-only `CLOUDINARY_*` values in `.env.example` for an
 existing Cloudinary account. Without them, uploads return a retryable error;
 existing images and profile edits still work. Disable the old unsigned upload
@@ -140,8 +142,9 @@ by the application.
 
 Historical image references are not rewritten. Known, versioned Cloudinary
 URLs use responsive delivery. Other existing remote images are loaded directly
-by the browser, not fetched through an app-controlled image proxy. New image
-references must be local assets or HTTPS links to public-looking hostnames.
+by the browser, not fetched through an app-controlled image proxy. Allowed new
+doctor image references must be local assets or HTTPS links to public-looking
+hostnames.
 
 ## Operations and read-only preflight
 

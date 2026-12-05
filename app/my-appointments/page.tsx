@@ -35,7 +35,7 @@ export default function MyAppointments() {
   const page = useListPage<Appointment>(`/api/appointments?scope=patient&tab=${activeTab}`);
   const { items: filteredAppointments, loading } = page;
   const [selected, setSelected] = useState<Appointment | null>(null);
-  const [rating, setRating] = useState("5");
+  const [rating, setRating] = useState("");
   const [review, setReview] = useState("");
   const [status, setStatus] = useState("");
 
@@ -59,9 +59,9 @@ export default function MyAppointments() {
   };
 
   const saveReview = async () => {
-    if (!selected) return;
+    if (!selected || !rating) return;
 
-    const toastId = toast.loading("Saving review...");
+    const toastId = toast.loading("Saving private feedback...");
     try {
     await requestJson("/api/appointments?scope=patient", {
       method: "PATCH",
@@ -69,10 +69,10 @@ export default function MyAppointments() {
       body: JSON.stringify({ id: selected._id, rating: Number(rating), review }),
     });
     page.refresh();
-    toast.success("Review saved.", { id: toastId });
+    toast.success("Private feedback saved.", { id: toastId });
     setSelected(null);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to save review.", { id: toastId });
+      toast.error(error instanceof Error ? error.message : "Unable to save private feedback.", { id: toastId });
     }
   };
 
@@ -131,7 +131,7 @@ export default function MyAppointments() {
                     type="button"
                     onClick={() => {
                       setSelected(appointment);
-                      setRating(String(appointment.rating || 5));
+                      setRating(appointment.rating == null ? "" : String(appointment.rating));
                       setReview(appointment.review || "");
                     }}
                   >
@@ -170,20 +170,22 @@ export default function MyAppointments() {
             <span className={`status-pill ${selected.status}`}>{selected.status}</span>
             {selected.status === "completed" ? (
               <div className="auth-form mt-5">
+                <p>This feedback is saved to your appointment history and is not published on the doctor profile.</p>
                 <label className="auth-field">
-                  <span>Rating</span>
-                  <select value={rating} onChange={(event) => setRating(event.target.value)}>
+                  <span id="appointment-feedback-rating">Rating</span>
+                  <select aria-labelledby="appointment-feedback-rating" value={rating} onChange={(event) => setRating(event.target.value)}>
+                    <option value="">Select a rating</option>
                     {[5, 4, 3, 2, 1].map((value) => (
                       <option key={value} value={value}>{value} stars</option>
                     ))}
                   </select>
                 </label>
                 <label className="auth-field">
-                  <span>Review</span>
+                  <span>Private feedback (optional)</span>
                   <textarea value={review} onChange={(event) => setReview(event.target.value)} />
                 </label>
-                <button className="primary-button auth-submit" type="button" onClick={saveReview}>
-                  Save review
+                <button className="primary-button auth-submit" type="button" onClick={saveReview} disabled={!rating}>
+                  Save private feedback
                 </button>
               </div>
             ) : null}

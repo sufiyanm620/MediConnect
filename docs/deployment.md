@@ -63,11 +63,11 @@ and [platform limits](https://vercel.com/docs/functions/limitations).
 Use an approved non-production Cloudinary account and an isolated preview.
 Configure only the three server-side Cloudinary variables. Run mocked signing,
 size/type rejection and photo authorization first. Sign in with a synthetic
-patient or doctor, select a synthetic JPEG/PNG/WebP at most 3 MiB, check
+doctor, select a synthetic JPEG/PNG/WebP at most 3 MiB, check
 `POST /api/profile/image?role=...` returns `201`, and verify the URL belongs
 to the approved cloud and test asset namespace. Confirm the asset renders,
 can be saved in the profile, and does not expose credentials or original image
-metadata. Confirm anonymous and invalid-image requests fail. Compare the
+metadata. Confirm anonymous, patient-role and invalid-image requests fail. Compare the
 saved profile to its original values apart from the photo. Clean up the test
 asset only with separate authorization. Do not change the production unsigned
 preset or use production media for this exercise.

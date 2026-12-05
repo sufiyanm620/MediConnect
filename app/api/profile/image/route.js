@@ -1,8 +1,6 @@
 import { getAccountRequestSession, sessionStoreError } from "@/lib/account-sessions";
 import { getDoctorSessionState } from "@/lib/doctor-access";
 import { limitAuth } from "@/lib/auth-store";
-import { connectDB } from "@/lib/mongodb";
-import User from "@/models/User";
 import { jsonError } from "@/lib/api";
 import { BodyTooLarge, readBoundedBody } from "@/lib/request-body";
 import { profileImageLimit, profileImageTypes } from "@/lib/profile-image";
@@ -18,10 +16,8 @@ export async function POST(req) {
   try {
     const session = await getAccountRequestSession(req, role);
     if (!session) return jsonError("Authentication required", 401);
-    await connectDB();
-    if (!(await (role === "doctor" ? getDoctorSessionState(session) : User.exists({ _id: session.id })))) {
-      return jsonError("Authentication required", 401);
-    }
+    if (role === "patient") return jsonError("Patient photo uploads are unavailable.", 403);
+    if (!(await getDoctorSessionState(session))) return jsonError("Authentication required", 401);
     const type = req.headers.get("content-type");
     if (!profileImageTypes.includes(type)) return jsonError("Choose a JPEG, PNG, or WebP image.", 415);
     const limited = await limitAuth("upload", role, session.id);
