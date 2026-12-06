@@ -350,13 +350,33 @@ test("Chrome: dashboard appointment controls work at mobile and desktop widths",
           page.on("pageerror", (error) => errors.push(error.message));
           page.setDefaultTimeout(8000);
           const open = async (path, label, fixtureIndex) => {
-            await page.goto(baseUrl + path);
+            const role = path.split("/")[1];
+            await page.goto(`${baseUrl}/${role}/dashboard`);
+            const nav = page.getByRole("navigation", { name: `${role} dashboard`, exact: true });
+            const appointmentsLink = nav.getByRole("link", { name: "Appointments", exact: true });
+            if (mobile) await appointmentsLink.tap();
+            else await appointmentsLink.click();
+            await page.waitForURL(baseUrl + path);
             const table = page.getByRole("region", { name: label });
             await table.getByRole("row").filter({ hasText: fixtures[fixtureIndex].name }).waitFor();
+            const labels = await nav.getByRole("link").evaluateAll((links) => links.map((link) => {
+              const range = document.createRange();
+              range.selectNodeContents(link.lastElementChild);
+              const text = range.getBoundingClientRect();
+              const bounds = link.getBoundingClientRect();
+              return { label: link.textContent.trim(), left: bounds.left, right: bounds.right,
+                textLeft: text.left, textRight: text.right, gap: getComputedStyle(link).columnGap };
+            }));
             assert.deepEqual(await page.evaluate(() => ({
               viewport: document.documentElement.clientWidth,
               document: document.documentElement.scrollWidth,
-            })), { viewport: width, document: width });
+            })), { viewport: width, document: width }, JSON.stringify({ role, labels }));
+            const overflowed = labels.filter(({ left, right, textLeft, textRight }) => textLeft < left || textRight > right);
+            assert.deepEqual(overflowed, [], `${role} sidebar labels must fit within their links`);
+            if (mobile) {
+              assert.ok(await table.evaluate((element) => getComputedStyle(element).overflowX === "auto" &&
+                element.scrollWidth > element.clientWidth), `${role} table must still scroll internally`);
+            }
             return table;
           };
           async function swipeToActions(table, firstAction) {

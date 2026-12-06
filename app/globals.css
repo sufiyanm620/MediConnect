@@ -1976,6 +1976,12 @@ body::before {
   }
 }
 
+@media (max-width: 360px) {
+  .dashboard-nav {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .appointment-table-scroll:focus-visible,
 .appointment-table-scroll button:focus-visible {
   outline: 2px solid #67e8f9;
