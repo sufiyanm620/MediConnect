@@ -6,100 +6,95 @@ import type { ChangeEvent, FormEvent } from "react";
 import toast from "react-hot-toast";
 import Footer from "../../../components/Footer";
 import Navbar from "../../../components/navbar";
-import { generateTimeSlots } from "../../../../lib/appointment-slots";
+import { nextClinicDates, slotMinutes } from "../../../../lib/appointment-slots";
 import type { Doctor } from "../../../../lib/doctors";
-
-const today = new Date().toISOString().slice(0, 10);
-
-const dateOptions = Array.from({ length: 30 }, (_, index) => {
-  const date = new Date();
-  date.setDate(date.getDate() + index);
-  return date.toISOString().slice(0, 10);
-});
 
 type BookingDoctor = Doctor & {
   _id?: string;
   availabilityTimings?: string;
 };
 
-function slotToMinutes(slot: string) {
-  const match = slot.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
-
-  if (!match) return 0;
-
-  let hours = Number(match[1]);
-  const minutes = Number(match[2]);
-  const period = match[3].toUpperCase();
-
-  if (period === "PM" && hours < 12) hours += 12;
-  if (period === "AM" && hours === 12) hours = 0;
-
-  return hours * 60 + minutes;
-}
+type Availability = {
+  date: string;
+  clinicDate: string;
+  slots: string[];
+  elapsedSlots: string[];
+  bookedSlots: string[];
+};
 
 function groupSlots(slots: string[]) {
   return [
-    { label: "Morning", slots: slots.filter((slot) => slotToMinutes(slot) < 12 * 60) },
+    { label: "Morning", slots: slots.filter((slot) => (slotMinutes(slot) ?? 0) < 12 * 60) },
     {
       label: "Afternoon",
       slots: slots.filter((slot) => {
-        const minutes = slotToMinutes(slot);
+        const minutes = slotMinutes(slot) ?? 0;
         return minutes >= 12 * 60 && minutes < 17 * 60;
       }),
     },
-    { label: "Evening", slots: slots.filter((slot) => slotToMinutes(slot) >= 17 * 60) },
+    { label: "Evening", slots: slots.filter((slot) => (slotMinutes(slot) ?? 0) >= 17 * 60) },
   ];
 }
 
 export default function BookPage() {
   const params = useParams<{ slug: string }>();
   const [doctor, setDoctor] = useState<BookingDoctor | null>(null);
-  const timeSlots = useMemo(
-    () => generateTimeSlots(doctor?.availabilityTimings || "09:00 AM - 05:00 PM"),
-    [doctor?.availabilityTimings]
-  );
-  const slotGroups = useMemo(() => groupSlots(timeSlots), [timeSlots]);
   const [form, setForm] = useState({
     name: "",
     email: "",
-    date: today,
-    time: timeSlots[0],
+    date: "",
+    time: "",
     symptoms: "General consultation",
   });
   const [loading, setLoading] = useState(false);
-  const [bookedSlots, setBookedSlots] = useState<string[]>([]);
+  const [availability, setAvailability] = useState<{ key: string; data?: Availability; error?: string }>();
+  const [clinicDate, setClinicDate] = useState("");
+  const [refresh, setRefresh] = useState(0);
   const [status, setStatus] = useState({ type: "", message: "" });
   const [showBooking, setShowBooking] = useState(false);
-  const [doctorLoaded, setDoctorLoaded] = useState(false);
+  const [doctorError, setDoctorError] = useState("");
+  const slotDoctor = doctor?.canBook ? doctor._id || doctor.name : undefined;
+  const availabilityKey = JSON.stringify([params.slug, slotDoctor, form.date, refresh]);
+  const result = availability?.key === availabilityKey ? availability : undefined;
+  const data = result?.data;
+  const dateOptions = useMemo(() => nextClinicDates(clinicDate), [clinicDate]);
+  const slots = data?.slots;
+  const slotGroups = useMemo(() => groupSlots(slots || []), [slots]);
+  const openSlots = data?.slots.filter((slot) => !data.bookedSlots.includes(slot) && !data.elapsedSlots.includes(slot)) || [];
+  const selected = openSlots.includes(form.time) ? form.time : openSlots[0];
 
   useEffect(() => {
-    fetch(`/api/doctors/${params.slug}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (!data.error) {
-          setDoctor(data);
-        }
+    const controller = new AbortController();
+    setDoctor(null);
+    setDoctorError("");
+    fetch(`/api/doctors/${encodeURIComponent(params.slug)}`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(response.status === 404 ? "Doctor not found." : "Unable to load doctor.");
+        const profile = await response.json();
+        if (!controller.signal.aborted) setDoctor(profile);
       })
-      .catch(() => setDoctor(null))
-      .finally(() => setDoctorLoaded(true));
+      .catch((error) => { if (!controller.signal.aborted) setDoctorError(error.message || "Unable to load doctor."); });
+    return () => controller.abort();
   }, [params.slug]);
 
   useEffect(() => {
-    setForm((current) => ({
-      ...current,
-      time: timeSlots.includes(current.time) ? current.time : timeSlots[0],
-    }));
-  }, [timeSlots]);
-
-  useEffect(() => {
-    if (!doctor) return;
-
-    const slotDoctor = doctor._id || doctor.name;
-    fetch(`/api/appointments?slotDoctor=${encodeURIComponent(slotDoctor)}&slotDate=${form.date}`)
-      .then((res) => res.json())
-      .then((data) => setBookedSlots(Array.isArray(data.bookedSlots) ? data.bookedSlots : []))
-      .catch(() => setBookedSlots([]));
-  }, [doctor, form.date]);
+    if (!slotDoctor) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams({ scope: "patient", slotDoctor, slotDate: form.date });
+    fetch(`/api/appointments?${query}`, { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        const current = await response.json();
+        if (!response.ok) throw new Error(current.error || "Unable to load time slots.");
+        if (!controller.signal.aborted) {
+          setAvailability({ key: availabilityKey, data: current });
+          setClinicDate(current.clinicDate);
+        }
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setAvailability({ key: availabilityKey, error: error.message || "Unable to load time slots." });
+      });
+    return () => controller.abort();
+  }, [slotDoctor, availabilityKey, form.date]);
 
   const handleChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -107,38 +102,35 @@ export default function BookPage() {
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!doctor) return;
-
-    if (bookedSlots.includes(form.time)) {
-      toast.error("This slot is already filled.");
-      return;
-    }
+    if (!doctor || !data || !selected || loading) return;
 
     setLoading(true);
     setStatus({ type: "", message: "" });
     const toastId = toast.loading("Booking appointment...");
 
     try {
-      const res = await fetch("/api/appointments", {
+      const res = await fetch("/api/appointments?scope=patient", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
+          date: data.date,
+          time: selected,
           doctor: doctor.name,
           doctorId: doctor._id,
           status: "pending",
         }),
       });
-      const data = await res.json();
+      const response = await res.json();
 
       if (res.ok) {
-        localStorage.setItem("userEmail", form.email);
         setStatus({ type: "success", message: "Appointment booked successfully." });
         toast.success("Appointment booked successfully.", { id: toastId });
       } else {
-        setStatus({ type: "error", message: data.error || "Something went wrong." });
-        toast.error(data.error || "Something went wrong.", { id: toastId });
+        setStatus({ type: "error", message: response.error || "Something went wrong." });
+        toast.error(response.error || "Something went wrong.", { id: toastId });
       }
+      if (res.ok || res.status === 409 || res.status === 400) setRefresh((value) => value + 1);
     } catch {
       setStatus({ type: "error", message: "Server error. Please try again." });
       toast.error("Server error. Please try again.", { id: toastId });
@@ -149,7 +141,7 @@ export default function BookPage() {
 
   return (
     <main>
-      <Navbar account />
+      <Navbar />
       <section className="page-shell auth-center">
         <div className="auth-form-card">
           <div className="auth-form-header">
@@ -160,10 +152,12 @@ export default function BookPage() {
             ) : null}
           </div>
 
-          {!doctorLoaded ? (
-            <p className="form-status">Loading doctor...</p>
+          {doctorError ? (
+            <p className="form-status error" role="alert">{doctorError}</p>
           ) : !doctor ? (
-            <p className="form-status error">Doctor not found.</p>
+            <p className="form-status">Loading doctor...</p>
+          ) : !doctor.canBook ? (
+            <p className="form-status">Not available for booking.</p>
           ) : !showBooking ? (
             <button type="button" className="primary-button auth-submit" onClick={() => setShowBooking(true)}>
               Book Appointment
@@ -178,45 +172,58 @@ export default function BookPage() {
               <span>Email</span>
               <input name="email" type="email" value={form.email} onChange={handleChange} required />
             </label>
-            <label className="auth-field">
+            <div className="auth-field" role="group" aria-label="Date">
               <span>Date</span>
               <div className="slot-scroll">
                 {dateOptions.map((date) => (
                   <button
                     key={date}
                     type="button"
-                    className={form.date === date ? "primary-button rounded-md" : "outline-button compact-button rounded-md"}
-                    onClick={() => setForm((current) => ({ ...current, date }))}
+                    className={(form.date || clinicDate) === date ? "primary-button rounded-md" : "outline-button compact-button rounded-md"}
+                    onClick={() => {
+                      setStatus({ type: "", message: "" });
+                      setForm((current) => ({ ...current, date, time: "" }));
+                    }}
                   >
-                    {new Date(date).toLocaleDateString("en-US", { weekday: "short", day: "numeric" })}
+                    {new Date(date).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", day: "numeric" })}
                   </button>
                 ))}
               </div>
-            </label>
-            <label className="auth-field">
+            </div>
+            <div className="auth-field" role="group" aria-label="Time slot">
               <span>Slot</span>
+              {!result && <p className="form-status" role="status">Checking availability...</p>}
+              {result?.error && <p className="form-status error" role="alert">{result.error}</p>}
+              {result?.error && (
+                <button type="button" className="outline-button" onClick={() => {
+                  setForm((current) => ({ ...current, date: "", time: "" }));
+                  setRefresh((value) => value + 1);
+                }}>Reload availability</button>
+              )}
+              {data && openSlots.length === 0 && <p className="form-status">No remaining slots for this date.</p>}
               <div className="slot-group-list">
                 {slotGroups.map((group) => (
                   <div className="slot-group" key={group.label}>
                     <p className="mb-2 text-sm text-[#9fb0c7]">{group.label}</p>
                     <div className="slot-scroll">
                       {group.slots.map((slot) => {
-                        const isBooked = bookedSlots.includes(slot);
+                        const isBooked = data?.bookedSlots.includes(slot);
+                        const elapsed = data?.elapsedSlots.includes(slot);
                         return (
                           <button
                             key={slot}
                             type="button"
-                            disabled={isBooked}
+                            disabled={isBooked || elapsed}
                             className={
-                              isBooked
+                              isBooked || elapsed
                                 ? "outline-button compact-button rounded-md opacity-50"
-                                : form.time === slot
+                                : selected === slot
                                 ? "primary-button rounded-md"
                                 : "outline-button compact-button rounded-md"
                             }
                             onClick={() => setForm((current) => ({ ...current, time: slot }))}
                           >
-                            {slot}{isBooked ? " - Filled" : ""}
+                            {slot}{isBooked ? " - Filled" : elapsed ? " - Elapsed" : ""}
                           </button>
                         );
                       })}
@@ -224,7 +231,7 @@ export default function BookPage() {
                   </div>
                 ))}
               </div>
-            </label>
+            </div>
             <label className="auth-field">
               <span>Reason</span>
               <textarea name="symptoms" value={form.symptoms} onChange={handleChange} required />
@@ -232,7 +239,7 @@ export default function BookPage() {
 
             {status.message ? <p className={`form-status ${status.type}`}>{status.message}</p> : null}
 
-            <button type="submit" className="primary-button auth-submit" disabled={loading}>
+            <button type="submit" className="primary-button auth-submit" disabled={loading || !selected}>
               {loading ? "Booking slot..." : "Confirm appointment"}
             </button>
           </form>

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Logo } from "./navbar";
 
 export default function Footer() {
@@ -8,22 +9,17 @@ export default function Footer() {
           <div>
             <Logo />
             <p>
-              MediNova AI brings intelligent doctor discovery, appointment
-              booking, and role-based healthcare dashboards into one premium
-              platform.
+              Doctor directory and appointment requests.
             </p>
           </div>
           <div>
             <h3>Company</h3>
-            <p>Home</p>
-            <p>About us</p>
-            <p>Delivery</p>
-            <p>Privacy policy</p>
+            <p><Link href="/">Home</Link></p>
+            <p><Link href="/about">About this demo</Link></p>
           </div>
           <div>
             <h3>Get in touch</h3>
-            <p>+1-212-456-7890</p>
-            <p>greatstackdev@gmail.com</p>
+            <p><Link href="/contact">Contact information</Link></p>
           </div>
         </div>
         <p className="footer-copy">Copyright 2026 @ MediNova AI Health - All Right Reserved.</p>

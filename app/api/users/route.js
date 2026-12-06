@@ -1,156 +1,38 @@
 import { NextResponse } from "next/server";
+import { accountFields, pickFields } from "@/lib/response-fields";
 import { connectDB } from "@/lib/mongodb";
-import bcrypt from "bcryptjs";
 import User from "@/models/User";
-import { createToken, setAuthCookie } from "@/lib/auth";
+import { logoutAccountSession } from "@/lib/account-sessions";
 import { verifyAdminRequest } from "@/lib/admin-auth";
-import {
-  isValidEmail,
-  jsonError,
-  normalizeEmail,
-  normalizeText,
-  readJson,
-} from "@/lib/api";
-
-const MIN_PASSWORD_LENGTH = 6;
-
-function safeUser(user) {
-  return {
-    _id: user._id.toString(),
-    name: user.name,
-    email: user.email,
-    createdAt: user.createdAt,
-  };
-}
+import { findPage, pageResult, PageInputError, readPage } from "@/lib/pagination";
+import { jsonError } from "@/lib/api";
+import { loginPatient, registerPatient } from "@/services/patient-auth";
 
 export async function GET(req) {
   try {
-    if (!verifyAdminRequest(req)) {
+    if (!(await verifyAdminRequest(req))) {
       return jsonError("Admin access required", 401);
     }
 
     await connectDB();
 
-    const users = await User.find({})
-      .select("-password")
-      .sort({ createdAt: -1 })
-      .lean();
-
-    return NextResponse.json(
-      users.map((user) => ({
-        ...user,
-        _id: user._id.toString(),
-      }))
-    );
-  } catch {
+    const page = readPage(new URL(req.url).searchParams, "admin-patients");
+    const { items, headers } = pageResult(await findPage(User, {}, accountFields, page), page, (row) => pickFields(row, accountFields));
+    return NextResponse.json(items, { headers });
+  } catch (error) {
+    if (error instanceof PageInputError) return jsonError(error.message);
     return jsonError("Unable to fetch users", 500);
   }
 }
 
 export async function POST(req) {
-  try {
-    const body = await readJson(req);
-
-    if (!body) {
-      return jsonError("Invalid request body");
-    }
-
-    const name = normalizeText(body.name);
-    const email = normalizeEmail(body.email);
-    const password = normalizeText(body.password);
-
-    if (!name || !email || !password) {
-      return jsonError("All fields are required");
-    }
-
-    if (!isValidEmail(email)) {
-      return jsonError("Valid email is required");
-    }
-
-    if (password.length < MIN_PASSWORD_LENGTH) {
-      return jsonError(
-        `Password must be at least ${MIN_PASSWORD_LENGTH} characters`
-      );
-    }
-
-    await connectDB();
-
-    const existingUser = await User.findOne({ email });
-
-    if (existingUser) {
-      return jsonError("User already exists", 409);
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    await User.create({
-      name,
-      email,
-      password: hashedPassword,
-    });
-
-    return NextResponse.json(
-      { message: "Signup successful" },
-      { status: 201 }
-    );
-  } catch (error) {
-    if (error?.code === 11000) {
-      return jsonError("User already exists", 409);
-    }
-
-    return jsonError("Signup failed", 500);
-  }
+  return registerPatient(req, "Signup successful");
 }
 
 export async function PUT(req) {
-  try {
-    const body = await readJson(req);
-
-    if (!body) {
-      return jsonError("Invalid request body");
-    }
-
-    const email = normalizeEmail(body.email);
-    const password = normalizeText(body.password);
-
-    if (!email || !password) {
-      return jsonError("Email and password are required");
-    }
-
-    if (!isValidEmail(email)) {
-      return jsonError("Valid email is required");
-    }
-
-    await connectDB();
-
-    const user = await User.findOne({ email });
-
-    if (!user || !(await bcrypt.compare(password, user.password))) {
-      return jsonError("Invalid email or password", 401);
-    }
-
-    const token = createToken(user);
-
-    const response = NextResponse.json({
-      message: "Login successful",
-      token,
-      email: user.email,
-      name: user.name,
-      user: safeUser(user),
-    });
-
-    setAuthCookie(response, "patientToken", token);
-
-    return response;
-  } catch {
-    return jsonError("Login failed", 500);
-  }
+  return loginPatient(req, true);
 }
 
-export async function DELETE() {
-  const response = NextResponse.json({ message: "Logged out" });
-
-  response.cookies.delete("patientToken");
-
-  return response;
+export async function DELETE(req) {
+  return logoutAccountSession(req, "patient");
 }

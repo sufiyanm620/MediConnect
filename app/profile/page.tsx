@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import Image from "next/image";
 import toast from "react-hot-toast";
 import Footer from "../components/Footer";
 import Navbar from "../components/navbar";
+import { ProfilePhoto } from "../components/profile-photo";
 
 type ProfileForm = {
   name: string;
@@ -16,7 +16,6 @@ type ProfileForm = {
   dob: string;
   address: string;
   medicalHistory: string;
-  image: string;
 };
 
 const emptyProfile: ProfileForm = {
@@ -28,27 +27,33 @@ const emptyProfile: ProfileForm = {
   dob: "",
   address: "",
   medicalHistory: "",
-  image: "",
 };
 
 export default function PatientProfilePage() {
   const [form, setForm] = useState<ProfileForm>(emptyProfile);
+  const [original, setOriginal] = useState<ProfileForm>(emptyProfile);
+  const [version, setVersion] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [preview, setPreview] = useState("");
   const [savedImage, setSavedImage] = useState("");
   const [status, setStatus] = useState({ type: "", message: "" });
 
   useEffect(() => {
-    fetch("/api/profile")
+    const controller = new AbortController();
+    setLoading(true);
+    setLoaded(false);
+    setStatus({ type: "", message: "" });
+    fetch("/api/profile", { signal: controller.signal })
       .then((res) => res.json())
       .then((data) => {
+        if (controller.signal.aborted) return;
         if (data.error) {
           setStatus({ type: "error", message: data.error });
           return;
         }
 
-        setForm({
+        const values = {
           name: data.name || "",
           email: data.email || "",
           phone: data.phone || "",
@@ -57,45 +62,19 @@ export default function PatientProfilePage() {
           dob: data.dob || "",
           address: data.address || "",
           medicalHistory: data.medicalHistory || "",
-          image: data.image || "",
-        });
+        };
+        setForm(values);
+        setOriginal(values);
+        setLoaded(true);
         setSavedImage(data.image || "");
       })
-      .catch(() => setStatus({ type: "error", message: "Unable to load profile." }))
-      .finally(() => setLoading(false));
-  }, []);
+      .catch(() => { if (!controller.signal.aborted) setStatus({ type: "error", message: "Unable to load profile." }); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [version]);
 
   const updateField = (key: keyof ProfileForm, value: string) => {
     setForm((current) => ({ ...current, [key]: value }));
-  };
-
-  const handleImage = async (file?: File) => {
-    if (!file) return;
-
-    setPreview(URL.createObjectURL(file));
-    const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-    const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-
-    if (!cloudName || !uploadPreset) return;
-
-    const data = new FormData();
-    data.append("file", file);
-    data.append("upload_preset", uploadPreset);
-
-    try {
-      const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-        method: "POST",
-        body: data,
-      });
-      const uploaded = await res.json();
-
-      if (uploaded.secure_url) {
-        updateField("image", uploaded.secure_url);
-        setPreview(uploaded.secure_url);
-      }
-    } catch {
-      toast.error("Image preview ready. Cloud upload skipped.");
-    }
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -104,25 +83,31 @@ export default function PatientProfilePage() {
     setStatus({ type: "", message: "" });
     const toastId = toast.loading("Saving profile...");
 
+    const updates = Object.fromEntries((Object.keys(form) as (keyof ProfileForm)[])
+      .filter((key) => form[key] !== original[key]).map((key) => [key, form[key]]));
+    try {
     const res = await fetch("/api/profile", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
+      body: JSON.stringify(updates),
     });
     const data = await res.json();
 
     if (!res.ok) {
       setStatus({ type: "error", message: data.error || "Unable to save profile." });
       toast.error(data.error || "Unable to save profile.", { id: toastId });
-      setSaving(false);
       return;
     }
 
     setStatus({ type: "success", message: "Profile updated." });
-    setSavedImage(data.profile?.image || form.image);
-    setPreview("");
+    setOriginal(form);
     toast.success("Profile updated.", { id: toastId });
-    setSaving(false);
+    } catch {
+      setStatus({ type: "error", message: "Unable to save profile. Please try again." });
+      toast.error("Unable to save profile.", { id: toastId });
+    } finally {
+      setSaving(false);
+    }
   };
 
   const initials = form.name
@@ -135,49 +120,29 @@ export default function PatientProfilePage() {
 
   return (
     <main>
-      <Navbar account />
+      <Navbar />
       <section className="page-shell section-block">
         <div className="dashboard-page-title">
           <p>Patient workspace</p>
           <h1>Profile settings</h1>
         </div>
         {loading ? <p>Loading profile...</p> : null}
+        {!loading && !loaded && <p className="form-status error" role="alert">{status.message}{" "}<button type="button" className="outline-button compact-button" onClick={() => setVersion((value) => value + 1)}>Retry</button></p>}
+        {loaded && (
         <div className="profile-layout items-start">
           <div className="glass-card profile-upload-card">
             {savedImage ? (
-              <Image
+              <ProfilePhoto
                 src={savedImage}
                 alt={form.name || "Profile"}
                 width={128}
                 height={128}
                 className="h-32 w-32 rounded-full object-cover"
-                unoptimized={Boolean(savedImage.startsWith("http"))}
               />
             ) : (
               <div className="profile-orb">{initials}</div>
             )}
-            {preview ? (
-              <div className="text-center text-sm text-[#9fb0c7]">
-                <span>Preview ready</span>
-                <Image
-                  src={preview}
-                  alt="Profile preview"
-                  width={72}
-                  height={72}
-                  className="mx-auto mt-2 h-[72px] w-[72px] rounded-full object-cover"
-                  unoptimized={Boolean(preview.startsWith("blob:") || preview.startsWith("http"))}
-                />
-              </div>
-            ) : null}
-            <label className="outline-button compact-button cursor-pointer">
-              Upload photo
-              <input
-                className="hidden"
-                type="file"
-                accept="image/*"
-                onChange={(event) => handleImage(event.target.files?.[0])}
-              />
-            </label>
+            <p className="text-center text-sm">New patient photos are unavailable.</p>
             <p className="text-center text-sm text-[#6b7280]">{form.email}</p>
           </div>
           <form className="glass-card auth-form grid gap-4 p-6 md:grid-cols-2" onSubmit={handleSubmit}>
@@ -215,10 +180,6 @@ export default function PatientProfilePage() {
               <span>Date of birth</span>
               <input type="date" value={form.dob} onChange={(e) => updateField("dob", e.target.value)} />
             </label>
-            <label className="auth-field">
-              <span>Profile image URL</span>
-              <input value={form.image} onChange={(e) => updateField("image", e.target.value)} />
-            </label>
             <label className="auth-field md:col-span-2">
               <span>Address</span>
               <textarea value={form.address} onChange={(e) => updateField("address", e.target.value)} />
@@ -235,7 +196,7 @@ export default function PatientProfilePage() {
               {saving ? "Saving..." : "Save profile"}
             </button>
           </form>
-        </div>
+        </div>)}
       </section>
       <Footer />
     </main>

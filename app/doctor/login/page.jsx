@@ -3,6 +3,7 @@
 import { useState } from "react";
 import toast from "react-hot-toast";
 import Navbar from "../../components/navbar";
+import { getLoginDestination } from "@/lib/role-routing";
 
 export default function DoctorLoginPage() {
   const [form, setForm] = useState({ email: "", password: "" });
@@ -30,10 +31,8 @@ export default function DoctorLoginPage() {
         return;
       }
 
-      localStorage.setItem("doctorToken", data.token);
-      localStorage.setItem("doctorEmail", data.doctor.email);
       toast.success("Welcome back, doctor.", { id: toastId });
-      window.location.href = nextPath || "/doctor/dashboard";
+      window.location.assign(getLoginDestination(nextPath, "doctor", window.location.origin));
     } catch {
       setStatus({ type: "error", message: "Unable to login." });
       toast.error("Unable to login.", { id: toastId });

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { slotKeyIndex } from "../lib/booking-slot.js";
 
 const AppointmentSchema = new mongoose.Schema(
   {
@@ -16,6 +17,7 @@ const AppointmentSchema = new mongoose.Schema(
     appointmentDate: String,
     appointmentTime: String,
     bookingSlotKey: String,
+    archivedAt: Date,
     fees: String,
     notes: String,
     rating: Number,
@@ -36,13 +38,14 @@ AppointmentSchema.index({ doctorId: 1, createdAt: -1 });
 AppointmentSchema.index({ doctorId: 1, appointmentDate: 1, appointmentTime: 1, status: 1 });
 AppointmentSchema.index(
   { bookingSlotKey: 1 },
-  {
-    unique: true,
-    partialFilterExpression: { bookingSlotKey: { $exists: true } },
-  }
+  slotKeyIndex
 );
 AppointmentSchema.index({ email: 1, createdAt: -1 });
 AppointmentSchema.index({ status: 1, createdAt: -1 });
+AppointmentSchema.index({ createdAt: -1, _id: -1 });
+AppointmentSchema.index({ doctorId: 1, createdAt: -1, _id: -1 });
+AppointmentSchema.index({ patientId: 1, createdAt: -1, _id: -1 });
+AppointmentSchema.index({ userId: 1, createdAt: -1, _id: -1 });
 
 export default mongoose.models.Appointment ||
   mongoose.model("Appointment", AppointmentSchema);

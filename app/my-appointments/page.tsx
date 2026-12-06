@@ -1,10 +1,11 @@
 "use client";
 
-import Image from "next/image";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import toast from "react-hot-toast";
 import Footer from "../components/Footer";
 import Navbar from "../components/navbar";
+import { LoadError, PageControls, requestJson, useListPage } from "../components/list-page";
+import { ProfilePhoto } from "../components/profile-photo";
 
 interface Appointment {
   _id: string;
@@ -26,95 +27,63 @@ interface Appointment {
 const tabs = [
   { id: "upcoming", label: "Upcoming" },
   { id: "completed", label: "Completed" },
-  { id: "cancelled", label: "Cancelled" },
+  { id: "cancelled", label: "Cancelled / Rejected" },
 ];
 
 export default function MyAppointments() {
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [activeTab, setActiveTab] = useState("upcoming");
+  const page = useListPage<Appointment>(`/api/appointments?scope=patient&tab=${activeTab}`);
+  const { items: filteredAppointments, loading } = page;
   const [selected, setSelected] = useState<Appointment | null>(null);
-  const [rating, setRating] = useState("5");
+  const [rating, setRating] = useState("");
   const [review, setReview] = useState("");
-  const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
 
-  useEffect(() => {
-    fetch("/api/appointments")
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setAppointments(data);
-        } else {
-          setStatus(data.error || "Unable to load appointments.");
-        }
-      })
-      .catch(() => setStatus("Unable to load appointments."))
-      .finally(() => setLoading(false));
-  }, []);
-
-  const filteredAppointments = useMemo(
-    () =>
-      appointments.filter((appointment) => {
-        if (activeTab === "completed") return appointment.status === "completed";
-        if (activeTab === "cancelled") return appointment.status === "cancelled";
-        return !["completed", "cancelled", "rejected"].includes(appointment.status);
-      }),
-    [activeTab, appointments]
-  );
-
-  const cancelAppointment = async (id: string) => {
+  const cancelAppointment = async (id: string, expectedStatus: string) => {
     const toastId = toast.loading("Cancelling appointment...");
-    const res = await fetch("/api/appointments", {
+    setStatus("");
+    try {
+    await requestJson("/api/appointments?scope=patient", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status: "cancelled" }),
+      body: JSON.stringify({ id, status: "cancelled", expectedStatus }),
     });
 
-    if (!res.ok) {
-      const data = await res.json();
-      setStatus(data.error || "Unable to cancel appointment.");
-      toast.error(data.error || "Unable to cancel appointment.", { id: toastId });
-      return;
-    }
-
-    setAppointments((items) =>
-      items.map((item) => (item._id === id ? { ...item, status: "cancelled" } : item))
-    );
+    page.refresh();
     toast.success("Appointment cancelled.", { id: toastId });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unable to cancel appointment.";
+      setStatus(message);
+      toast.error(message, { id: toastId });
+    }
   };
 
   const saveReview = async () => {
-    if (!selected) return;
+    if (!selected || !rating) return;
 
-    const toastId = toast.loading("Saving review...");
-    const res = await fetch("/api/appointments", {
+    const toastId = toast.loading("Saving private feedback...");
+    try {
+    await requestJson("/api/appointments?scope=patient", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: selected._id, rating: Number(rating), review }),
     });
-    const data = await res.json();
-
-    if (!res.ok) {
-      toast.error(data.error || "Unable to save review.", { id: toastId });
-      return;
-    }
-
-    setAppointments((items) =>
-      items.map((item) =>
-        item._id === selected._id ? { ...item, rating: Number(rating), review } : item
-      )
-    );
-    toast.success("Review saved.", { id: toastId });
+    page.refresh();
+    toast.success("Private feedback saved.", { id: toastId });
     setSelected(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to save private feedback.", { id: toastId });
+    }
   };
 
   return (
     <main>
-      <Navbar account />
+      <Navbar />
 
       <section className="page-shell section-block">
         <h1 className="mb-6 text-2xl font-semibold text-[#f8fbff]">My appointments</h1>
         {status ? <p className="form-status error">{status}</p> : null}
+        <LoadError {...page} />
 
         <div className="login-tabs mb-6 w-fit" role="tablist">
           {tabs.map((tab) => (
@@ -130,7 +99,7 @@ export default function MyAppointments() {
         </div>
 
         {loading ? <p className="form-status">Loading appointments...</p> : null}
-        {!loading && filteredAppointments.length === 0 ? (
+        {!loading && !page.error && filteredAppointments.length === 0 ? (
           <p className="form-status">No {activeTab} appointments found.</p>
         ) : null}
 
@@ -142,12 +111,11 @@ export default function MyAppointments() {
 
             return (
               <article className="appointment-row" key={appointment._id}>
-                <Image
+                <ProfilePhoto
                   src={appointment.doctorImage || "/doctor.png"}
                   alt={appointment.doctor}
                   width={180}
                   height={180}
-                  unoptimized={Boolean(appointment.doctorImage?.startsWith("http"))}
                 />
                 <div>
                   <h2 className="text-xl font-bold">{appointment.doctor}</h2>
@@ -163,7 +131,7 @@ export default function MyAppointments() {
                     type="button"
                     onClick={() => {
                       setSelected(appointment);
-                      setRating(String(appointment.rating || 5));
+                      setRating(appointment.rating == null ? "" : String(appointment.rating));
                       setReview(appointment.review || "");
                     }}
                   >
@@ -173,7 +141,7 @@ export default function MyAppointments() {
                     <button
                       className="danger-button rounded-md"
                       type="button"
-                      onClick={() => cancelAppointment(appointment._id)}
+                      onClick={() => cancelAppointment(appointment._id, appointment.status)}
                     >
                       Cancel appointment
                     </button>
@@ -183,6 +151,7 @@ export default function MyAppointments() {
             );
           })}
         </div>
+        <PageControls {...page} />
       </section>
 
       {selected ? (
@@ -201,20 +170,22 @@ export default function MyAppointments() {
             <span className={`status-pill ${selected.status}`}>{selected.status}</span>
             {selected.status === "completed" ? (
               <div className="auth-form mt-5">
+                <p>This feedback is saved to your appointment history and is not published on the doctor profile.</p>
                 <label className="auth-field">
-                  <span>Rating</span>
-                  <select value={rating} onChange={(event) => setRating(event.target.value)}>
+                  <span id="appointment-feedback-rating">Rating</span>
+                  <select aria-labelledby="appointment-feedback-rating" value={rating} onChange={(event) => setRating(event.target.value)}>
+                    <option value="">Select a rating</option>
                     {[5, 4, 3, 2, 1].map((value) => (
                       <option key={value} value={value}>{value} stars</option>
                     ))}
                   </select>
                 </label>
                 <label className="auth-field">
-                  <span>Review</span>
+                  <span>Private feedback (optional)</span>
                   <textarea value={review} onChange={(event) => setReview(event.target.value)} />
                 </label>
-                <button className="primary-button auth-submit" type="button" onClick={saveReview}>
-                  Save review
+                <button className="primary-button auth-submit" type="button" onClick={saveReview} disabled={!rating}>
+                  Save private feedback
                 </button>
               </div>
             ) : null}

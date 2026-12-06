@@ -1,60 +1,27 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
 import DoctorCard from "../../components/doctor-card";
 import Footer from "../../components/Footer";
 import Navbar from "../../components/navbar";
 import type { Doctor } from "../../../lib/doctors";
-
-type Review = {
-  _id: string;
-  name: string;
-  rating: number;
-  review?: string;
-};
+import { verificationLabel } from "../../../lib/doctor-state";
+import { LoadError, useJsonResource } from "../../components/list-page";
+import { ProfilePhoto } from "../../components/profile-photo";
 
 export default function DoctorProfile() {
   const params = useParams<{ slug: string }>();
-  const [doctor, setDoctor] = useState<Doctor | null>(null);
-  const [allDoctors, setAllDoctors] = useState<Doctor[]>([]);
-  const [reviews, setReviews] = useState<Review[]>([]);
-
-  useEffect(() => {
-    fetch(`/api/doctors/${params.slug}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (!data.error) {
-          setDoctor(data);
-        }
-      })
-      .catch(() => setDoctor(null));
-  }, [params.slug]);
-
-  useEffect(() => {
-    fetch("/api/doctors")
-      .then((res) => res.json())
-      .then((data) => setAllDoctors(Array.isArray(data) ? data : []))
-      .catch(() => setAllDoctors([]));
-  }, []);
-
-  useEffect(() => {
-    if (!doctor?.name) return;
-
-    fetch(`/api/appointments?reviewsDoctor=${encodeURIComponent(doctor.name)}`)
-      .then((res) => res.json())
-      .then((data) => setReviews(Array.isArray(data) ? data : []))
-      .catch(() => setReviews([]));
-  }, [doctor?.name]);
+  const profile = useJsonResource<Doctor & { related: Doctor[] }>(`/api/doctors/${encodeURIComponent(params.slug)}?details=1`);
+  const doctor = profile.data;
 
   if (!doctor) {
     return (
       <main>
-        <Navbar account />
+        <Navbar />
         <section className="page-shell section-block">
-          <h1 className="text-3xl font-bold">Doctor not found</h1>
+          <h1 className="text-3xl font-bold">{profile.loading ? "Loading doctor..." : profile.error === "Doctor not found" ? "Doctor not found" : "Unable to load doctor"}</h1>
+          {profile.error !== "Doctor not found" && <LoadError {...profile} />}
           <Link href="/doctors" className="primary-button mt-6">
             Back to doctors
           </Link>
@@ -63,13 +30,7 @@ export default function DoctorProfile() {
     );
   }
 
-  const related = allDoctors
-    .filter((entry) => entry.specialization === doctor.specialization && entry.slug !== doctor.slug)
-    .slice(0, 5);
-  const averageRating =
-    reviews.length > 0
-      ? (reviews.reduce((total, item) => total + Number(item.rating || 0), 0) / reviews.length).toFixed(1)
-      : doctor.rating;
+  const { related } = doctor;
   const initials = doctor.name
     .split(" ")
     .filter(Boolean)
@@ -80,19 +41,18 @@ export default function DoctorProfile() {
 
   return (
     <main>
-      <Navbar account />
+      <Navbar />
 
       <section className="page-shell profile-page">
         <div className="profile-layout">
           <div className="profile-photo-panel">
             {doctor.image ? (
-              <Image
+              <ProfilePhoto
                 src={doctor.image}
                 alt={doctor.name}
                 width={420}
                 height={520}
                 priority
-                unoptimized={Boolean(doctor.image.startsWith("http"))}
               />
             ) : (
               <div className="doctor-initials-avatar">{initials}</div>
@@ -100,13 +60,14 @@ export default function DoctorProfile() {
           </div>
 
           <div className="profile-info-panel">
-            <h1>
-              {doctor.name} <span className="verified">✓</span>
-            </h1>
+            <h1>{doctor.name}</h1>
             <p className="mb-5 text-xl text-[#555b66]">
               {doctor.degree} - {doctor.specialization} <span className="pill">{doctor.experience} Years</span>
             </p>
-            <p className="mb-4"><span className="pill">★ {averageRating} average rating</span></p>
+            <p className="mb-4 flex flex-wrap gap-2">
+              <span className="pill">{verificationLabel(doctor.verification)}</span>
+            </p>
+            <p className="profile-copy mb-4">Listing approval does not confirm a medical licence.</p>
             <strong>About ⓘ</strong>
             <p className="profile-copy">{doctor.focus}</p>
             <p className="fee-line">Appointment fee: {doctor.fees}</p>
@@ -114,30 +75,14 @@ export default function DoctorProfile() {
         </div>
 
         <div className="booking-slots doctor-detail-actions">
-          <Link href={`/doctors/${doctor.slug}/book`} className="primary-button">
-            Book an appointment
+          {doctor.canBook ? (
+            <Link href={`/doctors/${doctor.slug || params.slug}/book`} className="primary-button">
+              Book an appointment
+            </Link>
+          ) : <p className="form-status">Not available for booking.</p>}
+          <Link href="/my-appointments" className="outline-button compact-button rounded-md">
+            My appointments
           </Link>
-          <Link href="/appointments" className="outline-button compact-button rounded-md">
-            Write Review
-          </Link>
-        </div>
-
-        <div className="booking-slots">
-          <h2>Patient reviews</h2>
-          <div className="booking-list">
-            {reviews.length === 0 ? (
-              <p className="form-status">No reviews yet. Reviews can be added from completed appointments.</p>
-            ) : null}
-            {reviews.map((review) => (
-              <article className="booking-row" key={review._id}>
-                <div>
-                  <strong>{review.name}</strong>
-                  <span>Rating: ★ {review.rating}</span>
-                  <p className="profile-copy">{review.review || "No written review"}</p>
-                </div>
-              </article>
-            ))}
-          </div>
         </div>
       </section>
 
@@ -145,7 +90,7 @@ export default function DoctorProfile() {
         <div className="page-shell">
           <div className="section-heading">
             <h2>Related Doctors</h2>
-            <p>More MediNova AI doctors with similar care expertise.</p>
+            <p>Other listings in this specialty.</p>
           </div>
           <div className="doctor-grid">
             {related.map((entry) => (

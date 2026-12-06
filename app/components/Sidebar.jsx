@@ -4,6 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CalendarDays, LayoutDashboard, PlusCircle, Stethoscope, UserCircle, Users } from "lucide-react";
 import { Logo } from "./navbar";
+import toast from "react-hot-toast";
+import { logoutRole } from "@/lib/browser-session";
+import { useVerifiedRole } from "./session";
 
 const doctorMenu = [
   { name: "Dashboard", path: "/doctor/dashboard", icon: LayoutDashboard },
@@ -20,18 +23,10 @@ const adminMenu = [
 ];
 
 export function DashboardTopbar({ role = "Doctor" }) {
+  const session = useVerifiedRole(role === "Admin" ? "admin" : "doctor");
   const logout = async () => {
-    if (role === "Admin") {
-      await fetch("/api/admin/login", { method: "DELETE" }).catch(() => null);
-      localStorage.removeItem("adminToken");
-      window.location.href = "/admin/login";
-      return;
-    }
-
-    await fetch("/api/doctors/login", { method: "DELETE" }).catch(() => null);
-    localStorage.removeItem("doctorToken");
-    localStorage.removeItem("doctorEmail");
-    window.location.href = "/doctor/login";
+    if (!session) return;
+    await logoutRole(session).catch(() => toast.error("Unable to sign out. Please try again."));
   };
 
   return (
@@ -40,7 +35,7 @@ export function DashboardTopbar({ role = "Doctor" }) {
         <Logo />
         <span className="role-badge">{role}</span>
       </div>
-      <button className="primary-button compact-button" type="button" onClick={logout}>
+      <button className="primary-button compact-button" type="button" onClick={logout} disabled={!session}>
         Logout
       </button>
     </div>

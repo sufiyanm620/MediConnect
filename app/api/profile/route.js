@@ -1,52 +1,36 @@
 import { NextResponse } from "next/server";
+import { patientProfileFields, pickFields } from "@/lib/response-fields";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
-import { verifyToken } from "@/lib/auth";
-import { cleanObject, jsonError, normalizeText, readJson, serializeMongoDocument } from "@/lib/api";
+import { getAccountRequestSession, sessionStoreError } from "@/lib/account-sessions";
+import { jsonError, readJson } from "@/lib/api";
+import { InputError, patientProfileRules, validatedFields } from "@/lib/validation";
 
-const profileFields = [
-  "name",
-  "phone",
-  "gender",
-  "bloodGroup",
-  "dob",
-  "address",
-  "medicalHistory",
-  "image",
-];
-
-function withoutPassword(user) {
-  if (!user) return null;
-
-  const safeUser = user.toObject ? user.toObject() : { ...user };
-  delete safeUser.password;
-  return safeUser;
-}
 
 export async function GET(req) {
   try {
-    const patient = verifyToken(req);
+    const patient = await getAccountRequestSession(req, "patient");
 
     if (!patient) {
       return jsonError("Authentication required", 401);
     }
 
     await connectDB();
-    const user = await User.findById(patient.id).select("-password").lean();
+    const user = await User.findById(patient.id).select(patientProfileFields.join(" ")).lean();
 
     if (!user) {
       return jsonError("Profile not found", 404);
     }
 
-    return NextResponse.json(serializeMongoDocument(user));
-  } catch {
-    return jsonError("Unable to fetch profile", 500);
+    return NextResponse.json(pickFields(user, patientProfileFields));
+  } catch (error) {
+    return sessionStoreError(error) || jsonError("Unable to fetch profile", 500);
   }
 }
 
 export async function PATCH(req) {
   try {
-    const patient = verifyToken(req);
+    const patient = await getAccountRequestSession(req, "patient");
 
     if (!patient) {
       return jsonError("Authentication required", 401);
@@ -58,14 +42,15 @@ export async function PATCH(req) {
       return jsonError("Invalid request body");
     }
 
-    const updates = cleanObject(body, profileFields);
-
-    if (updates.name !== undefined && !normalizeText(updates.name)) {
-      return jsonError("Name is required");
-    }
+    const { image, ...updates } = validatedFields(body, patientProfileRules);
 
     await connectDB();
-    const user = await User.findByIdAndUpdate(patient.id, updates, {
+    if (image !== undefined) {
+      const current = await User.findById(patient.id).select("image").lean();
+      if (!current) return jsonError("Profile not found", 404);
+      if (image !== (current.image || "")) return jsonError("Patient photo updates are unavailable.", 403);
+    }
+    const user = await User.findByIdAndUpdate(patient.id, { $set: updates }, {
       new: true,
       runValidators: true,
     });
@@ -76,9 +61,10 @@ export async function PATCH(req) {
 
     return NextResponse.json({
       message: "Profile updated",
-      profile: serializeMongoDocument(withoutPassword(user)),
+      profile: pickFields(user, patientProfileFields),
     });
-  } catch {
-    return jsonError("Unable to update profile", 500);
+  } catch (error) {
+    if (error instanceof InputError) return jsonError(error.message);
+    return sessionStoreError(error) || jsonError("Unable to update profile", 500);
   }
 }

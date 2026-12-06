@@ -1,23 +1,23 @@
 import { NextResponse } from "next/server";
+import { accountFields, pickFields } from "@/lib/response-fields";
+import { limitAuth } from "@/lib/auth-store";
 import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
-import { createRoleToken, setAuthCookie } from "@/lib/auth";
+import { setAuthCookie } from "@/lib/auth";
+import { createAccountToken, logoutAccountSession, sessionStoreError } from "@/lib/account-sessions";
 import Doctor from "@/models/Doctor";
+import { activeDoctorFilter } from "@/lib/doctor-state";
+import { doctorSessionFilter } from "@/lib/doctor-access";
+import { credentialRules, InputError, validatedFields } from "@/lib/validation";
+import { operationEvent } from "@/lib/operations";
 import {
   isValidEmail,
   jsonError,
   normalizeEmail,
   readJson,
-  serializeMongoDocument,
+
 } from "@/lib/api";
 
-function withoutPassword(document) {
-  if (!document) return null;
-
-  const safeDocument = document.toObject ? document.toObject() : { ...document };
-  delete safeDocument.password;
-  return safeDocument;
-}
 
 export async function POST(req) {
   try {
@@ -27,8 +27,13 @@ export async function POST(req) {
       return jsonError("Invalid request body");
     }
 
-    const email = normalizeEmail(body.email);
-    const password = typeof body.password === "string" ? body.password : "";
+    const input = validatedFields(body, credentialRules);
+    const email = normalizeEmail(input.email);
+
+    const limited = await limitAuth("login", "doctor", email);
+
+    if (limited) return limited;
+    const password = input.password || "";
 
     if (!email || !password) {
       return jsonError("Email and password are required");
@@ -39,44 +44,41 @@ export async function POST(req) {
     }
 
     await connectDB();
-    const doctor = await Doctor.findOne({ email });
+    const doctor = await Doctor.findOne({ email, ...activeDoctorFilter }).select("+password");
 
     if (!doctor || !doctor.password) {
-      return jsonError("Invalid doctor credentials", 401);
+      return jsonError("Invalid email or password", 401);
     }
 
     const valid = await bcrypt.compare(password, doctor.password);
 
     if (!valid) {
-      return jsonError("Invalid doctor credentials", 401);
+      return jsonError("Invalid email or password", 401);
     }
 
-    const token = createRoleToken({
-      role: "doctor",
-      id: doctor._id.toString(),
-      doctorId: doctor._id.toString(),
-      email: doctor.email,
-      name: doctor.name,
-    });
+    const id = doctor._id.toString();
+    const sessionVersion = doctor.sessionVersion ?? 0;
+    if (!(await Doctor.exists(doctorSessionFilter({ id, sessionVersion })))) {
+      return jsonError("Invalid email or password", 401);
+    }
+
+    const token = await createAccountToken("doctor", doctor);
     const response = NextResponse.json({
       message: "Login successful",
-      token,
-      doctor: serializeMongoDocument(withoutPassword(doctor)),
+
+      doctor: pickFields(doctor, accountFields),
     });
 
     setAuthCookie(response, "doctorToken", token);
 
     return response;
   } catch (error) {
-    console.error("Doctor login failed:", error?.message || error);
-    return jsonError("Doctor login failed", 500);
+    if (error instanceof InputError) return jsonError(error.message);
+    operationEvent("auth_operation_failed", { role: "doctor", action: "login" });
+    return sessionStoreError(error) || jsonError("Unable to sign in", 500);
   }
 }
 
-export async function DELETE() {
-  const response = NextResponse.json({ message: "Logged out" });
-
-  response.cookies.delete("doctorToken");
-
-  return response;
+export async function DELETE(req) {
+  return logoutAccountSession(req, "doctor");
 }

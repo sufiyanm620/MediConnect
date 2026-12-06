@@ -1,65 +1,36 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
 import { specialties } from "../../../lib/doctors";
+import { verificationLabel } from "../../../lib/doctor-state";
+import { requestJson } from "../../components/list-page";
+import { ProfilePhoto, useProfilePhoto } from "../../components/profile-photo";
 
 export default function Profile() {
   const [doctor, setDoctor] = useState(null);
-  const [preview, setPreview] = useState("");
+  const [original, setOriginal] = useState(null);
+  const [version, setVersion] = useState(0);
+  const photo = useProfilePhoto();
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
 
   useEffect(() => {
-    fetch("/api/doctors/me")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.error) {
-          setStatus(data.error);
-          return;
-        }
-
+    const controller = new AbortController();
+    setStatus("");
+    requestJson("/api/doctors/me", { signal: controller.signal })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
         setDoctor(data);
-        setPreview(data.image || "");
+        setOriginal(data);
       })
-      .catch(() => setStatus("Unable to load doctor profile."));
-  }, []);
+      .catch((error) => { if (!controller.signal.aborted) setStatus(error.message || "Unable to load doctor profile."); });
+    return () => controller.abort();
+  }, [version]);
 
   const updateField = (key, value) => {
     setDoctor((current) => ({ ...current, [key]: value }));
-  };
-
-  const handleImage = async (file) => {
-    if (!file) return;
-
-    const localUrl = URL.createObjectURL(file);
-    setPreview(localUrl);
-
-    const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-    const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-
-    if (!cloudName || !uploadPreset) return;
-
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("upload_preset", uploadPreset);
-
-    try {
-      const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-        method: "POST",
-        body: formData,
-      });
-      const uploaded = await res.json();
-
-      if (uploaded.secure_url) {
-        updateField("image", uploaded.secure_url);
-        setPreview(uploaded.secure_url);
-      }
-    } catch {
-      toast.error("Image preview ready. Cloud upload skipped.");
-    }
   };
 
   const saveProfile = async (event) => {
@@ -68,25 +39,24 @@ export default function Profile() {
     setStatus("");
     const toastId = toast.loading("Saving profile...");
 
-    const res = await fetch("/api/doctors/me", {
+    const updates = Object.fromEntries(Object.entries(doctor).filter(([key, value]) => value !== original?.[key]));
+    try {
+    const { data } = await requestJson("/api/doctors/me", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(doctor),
+      body: JSON.stringify(updates),
     });
-    const data = await res.json();
-
-    if (!res.ok) {
-      setStatus(data.error || "Unable to update doctor profile.");
-      toast.error(data.error || "Unable to update profile.", { id: toastId });
-      setSaving(false);
-      return;
-    }
-
     setDoctor(data.doctor);
-    setPreview(data.doctor.image || "");
+    setOriginal(data.doctor);
+    photo.clearPreview();
     setStatus("Profile updated.");
     toast.success("Profile updated.", { id: toastId });
-    setSaving(false);
+    } catch (error) {
+      setStatus(error.message || "Unable to update doctor profile.");
+      toast.error(error.message || "Unable to update profile.", { id: toastId });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -101,29 +71,34 @@ export default function Profile() {
             </p>
           ) : null}
           {!doctor && !status ? <p>Loading profile...</p> : null}
+          {!doctor && status && <button type="button" className="outline-button compact-button" onClick={() => setVersion((value) => value + 1)}>Retry</button>}
           {doctor ? (
             <form className="doctor-profile-card items-start gap-8" onSubmit={saveProfile}>
               <div className="profile-upload-card glass-card w-full max-w-[320px]">
-                <Image
-                  src={preview || "/doctor.png"}
+                <ProfilePhoto
+                  src={photo.preview || doctor.image}
+                  allowPreview={Boolean(photo.preview)}
                   alt={doctor.name || "Doctor"}
                   width={260}
                   height={260}
                   className="rounded-md object-cover"
-                  unoptimized={Boolean(preview?.startsWith("blob:") || preview?.startsWith("http"))}
                 />
                 <label className="outline-button compact-button cursor-pointer">
-                  Upload photo
+                  Upload public profile photo
                   <input
                     className="hidden"
                     type="file"
-                    accept="image/*"
-                    onChange={(event) => handleImage(event.target.files?.[0])}
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={saving}
+                    onChange={(event) => { void photo.upload(event.target.files?.[0], (url) => updateField("image", url)); event.target.value = ""; }}
                   />
                 </label>
+                {photo.uploading && <p role="status">Uploading photo...</p>}
+                {photo.error && <p className="form-status error" role="alert">{photo.error}</p>}
               </div>
 
               <div className="doctor-profile-details auth-form grid w-full gap-4 md:grid-cols-2">
+                <p className="form-status md:col-span-2">{verificationLabel(doctor.verification)}</p>
                 <label className="auth-field">
                   <span>Name</span>
                   <input value={doctor.name || ""} onChange={(e) => updateField("name", e.target.value)} />
@@ -177,7 +152,7 @@ export default function Profile() {
                   <span>About</span>
                   <textarea value={doctor.focus || ""} onChange={(e) => updateField("focus", e.target.value)} />
                 </label>
-                <button className="primary-button auth-submit md:col-span-2" type="submit" disabled={saving}>
+                <button className="primary-button auth-submit md:col-span-2" type="submit" disabled={saving || photo.uploading}>
                   {saving ? "Saving..." : "Save profile"}
                 </button>
               </div>

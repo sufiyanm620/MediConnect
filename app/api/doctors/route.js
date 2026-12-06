@@ -1,9 +1,16 @@
 import { NextResponse } from "next/server";
+import { doctorResponse } from "@/lib/response-fields";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
-import { verifyAdminRequest } from "@/lib/admin-auth";
+import { generateTimeSlots } from "@/lib/appointment-slots";
+import { getAdminRequestSession, verifyAdminRequest } from "@/lib/admin-auth";
+import { availabilityOptions, changeDoctorState, DoctorOperationError } from "@/lib/doctor-lifecycle";
+import { listDoctors, directorySpecialties } from "@/services/doctor-directory";
+import { PageInputError } from "@/lib/pagination";
 import Doctor from "@/models/Doctor";
+import { doctorProfileUpdates } from "@/lib/doctor-profile";
+import { credentialRules, InputError, newPassword, numericRange, textLimit, validatedFields } from "@/lib/validation";
 import {
   jsonError,
   isValidEmail,
@@ -11,17 +18,10 @@ import {
   normalizeNumber,
   normalizeText,
   readJson,
-  serializeMongoDocument,
-  serializeMongoDocuments,
+
+
 } from "@/lib/api";
 
-function withoutPassword(document) {
-  if (!document) return null;
-
-  const safeDocument = document.toObject ? document.toObject() : { ...document };
-  delete safeDocument.password;
-  return safeDocument;
-}
 
 function makeSlug(name) {
   return normalizeText(name)
@@ -56,23 +56,23 @@ function normalizeDoctorInput(body) {
   };
 }
 
-export async function GET() {
+export async function GET(req) {
   try {
     await connectDB();
 
-    const doctors = await Doctor.find({ availability: { $ne: "Blocked" } })
-      .sort({ createdAt: -1, name: 1 })
-      .lean();
-
-    return NextResponse.json(serializeMongoDocuments(doctors.map(withoutPassword)));
-  } catch {
+    const params = new URL(req.url).searchParams;
+    const { items, headers } = await listDoctors(params);
+    if (params.get("facets") === "1") return NextResponse.json({ items, specialties: await directorySpecialties() }, { headers });
+    return NextResponse.json(items, { headers });
+  } catch (error) {
+    if (error instanceof PageInputError) return jsonError(error.message);
     return jsonError("Unable to fetch doctors", 500);
   }
 }
 
 export async function POST(req) {
   try {
-    if (!verifyAdminRequest(req)) {
+    if (!(await verifyAdminRequest(req))) {
       return jsonError("Admin access required", 401);
     }
 
@@ -82,7 +82,13 @@ export async function POST(req) {
       return jsonError("Invalid request body");
     }
 
-    const doctor = normalizeDoctorInput(body);
+    const input = { ...doctorProfileUpdates(body, true), ...validatedFields(body, {
+      ...credentialRules, slug: textLimit(120), rating: numericRange(0, 5),
+      addressLine1: textLimit(200), addressLine2: textLimit(200),
+    }) };
+    const doctor = normalizeDoctorInput(input);
+    if (!availabilityOptions.has(doctor.availability)) return jsonError("Invalid availability");
+    if (!generateTimeSlots(body.availabilityTimings).length) return jsonError("Invalid availability timings");
 
     if (
       !doctor.name ||
@@ -102,23 +108,26 @@ export async function POST(req) {
     if (doctor.password.length < 6) {
       return jsonError("Password must be at least 6 characters");
     }
+    newPassword(doctor.password, "password");
 
     await connectDB();
 
     const createdDoctor = await Doctor.create({
       ...doctor,
       role: "doctor",
+      verificationStatus: "pending",
       password: await bcrypt.hash(doctor.password, 10),
     });
 
     return NextResponse.json(
       {
         message: "Doctor added successfully",
-        doctor: serializeMongoDocument(withoutPassword(createdDoctor)),
+        doctor: doctorResponse(createdDoctor, "admin"),
       },
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof InputError) return jsonError(error.message);
     if (error?.code === 11000) {
       return jsonError("Doctor already exists", 409);
     }
@@ -129,7 +138,8 @@ export async function POST(req) {
 
 export async function PATCH(req) {
   try {
-    if (!verifyAdminRequest(req)) {
+    const actor = await getAdminRequestSession(req);
+    if (!actor) {
       return jsonError("Admin access required", 401);
     }
 
@@ -139,26 +149,20 @@ export async function PATCH(req) {
       return jsonError("Invalid request body");
     }
 
-    const id = normalizeText(body.id);
-    const availability = normalizeText(body.availability);
+    const { id, availability } = validatedFields(body, { id: textLimit(24), availability: textLimit(20) });
 
     if (!id || !mongoose.Types.ObjectId.isValid(id)) {
       return jsonError("Valid doctor id is required");
     }
 
-    if (!availability) {
-      return jsonError("Availability is required");
-    }
+    if (!availabilityOptions.has(availability)) return jsonError("Invalid availability");
+    const doctor = await changeDoctorState({ id, action: "availability", actor,
+      updates: { availability }, reason: "Admin updated appointment availability" });
 
-    await connectDB();
-    const doctor = await Doctor.findByIdAndUpdate(id, { availability }, { new: true });
-
-    if (!doctor) {
-      return jsonError("Doctor not found", 404);
-    }
-
-    return NextResponse.json({ message: "Doctor updated" });
-  } catch {
+    return NextResponse.json({ message: "Doctor updated", doctor: doctorResponse(doctor, "admin") });
+  } catch (error) {
+    if (error instanceof InputError) return jsonError(error.message);
+    if (error instanceof DoctorOperationError) return jsonError(error.message, error.status);
     return jsonError("Unable to update doctor", 500);
   }
 }

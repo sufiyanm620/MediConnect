@@ -4,21 +4,23 @@ import { verifyAdminRequest } from "@/lib/admin-auth";
 import Doctor from "@/models/Doctor";
 import Appointment from "@/models/Appointment";
 import User from "@/models/User";
-import { jsonError, serializeMongoDocuments } from "@/lib/api";
+import { jsonError } from "@/lib/api";
+import { adminAppointmentFields, pickFields } from "@/lib/response-fields";
 
 export async function GET(req) {
   try {
-    if (!verifyAdminRequest(req)) {
+    if (!(await verifyAdminRequest(req))) {
       return jsonError("Admin access required", 401);
     }
 
     await connectDB();
 
+    const visible = { archivedAt: { $exists: false } };
     const [doctors, appointments, patients, latestBookings] = await Promise.all([
-      Doctor.estimatedDocumentCount(),
-      Appointment.estimatedDocumentCount(),
-      User.estimatedDocumentCount(),
-      Appointment.find({}).sort({ createdAt: -1 }).limit(5).lean(),
+      Doctor.countDocuments({}).hint("_id_"),
+      Appointment.countDocuments(visible),
+      User.countDocuments({}).hint("_id_"),
+      Appointment.find(visible).select(adminAppointmentFields.join(" ")).sort({ createdAt: -1, _id: -1 }).limit(5).lean(),
     ]);
 
     return NextResponse.json({
@@ -26,7 +28,7 @@ export async function GET(req) {
       appointments,
       patients,
       users: patients,
-      latestBookings: serializeMongoDocuments(latestBookings),
+      latestBookings: latestBookings.map((booking) => pickFields(booking, adminAppointmentFields)),
     });
   } catch {
     return jsonError("Unable to fetch stats", 500);

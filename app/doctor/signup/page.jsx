@@ -44,10 +44,8 @@ export default function DoctorSignupPage() {
         return;
       }
 
-      localStorage.setItem("doctorToken", data.token);
-      localStorage.setItem("doctorEmail", data.doctor.email);
       toast.success("Doctor account created.", { id: toastId });
-      window.location.href = "/doctor/dashboard";
+      window.location.href = "/doctors/profile";
     } catch {
       setStatus({ type: "error", message: "Unable to create doctor account." });
       toast.error("Unable to create doctor account.", { id: toastId });

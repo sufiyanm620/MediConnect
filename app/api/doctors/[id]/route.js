@@ -1,56 +1,42 @@
 import { NextResponse } from "next/server";
+import { doctorResponse, doctorStateFields, publicDoctorFields } from "@/lib/response-fields";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import Doctor from "@/models/Doctor";
-import Appointment from "@/models/Appointment";
-import { verifyAdminRequest } from "@/lib/admin-auth";
+import { getAdminRequestSession } from "@/lib/admin-auth";
+import { changeDoctorState, DoctorOperationError, lifecycleActions } from "@/lib/doctor-lifecycle";
+import { publicDoctorFilter } from "@/lib/doctor-state";
+import { listDoctors } from "@/services/doctor-directory";
 import {
-  cleanObject,
   jsonError,
-  normalizeText,
   readJson,
-  serializeMongoDocument,
+
 } from "@/lib/api";
 
-const editableFields = [
-  "name",
-  "specialization",
-  "degree",
-  "experience",
-  "location",
-  "fees",
-  "about",
-  "focus",
-  "image",
-  "availability",
-  "availabilityTimings",
-  "patients",
-  "address",
-];
+import { doctorProfileUpdates } from "@/lib/doctor-profile";
+import { InputError, textLimit, validatedFields } from "@/lib/validation";
 
-function withoutPassword(document) {
-  if (!document) return null;
 
-  const safeDocument = document.toObject ? document.toObject() : { ...document };
-  delete safeDocument.password;
-  return safeDocument;
-}
-
-export async function GET(_req, { params }) {
+export async function GET(req, { params }) {
   try {
     const { id } = await params;
 
     await connectDB();
 
-    const doctor = mongoose.Types.ObjectId.isValid(id)
-      ? await Doctor.findById(id)
-      : await Doctor.findOne({ slug: id });
+    const lookup = mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { slug: id };
+    const doctor = await Doctor.findOne({ ...lookup, ...publicDoctorFilter })
+      .select([...publicDoctorFields, ...doctorStateFields].join(" ")).lean();
 
     if (!doctor) {
       return jsonError("Doctor not found", 404);
     }
 
-    return NextResponse.json(serializeMongoDocument(withoutPassword(doctor)));
+    if (new URL(req.url).searchParams.get("details") === "1") {
+      const { items } = await listDoctors(new URLSearchParams({ specialty: doctor.specialization, omit: doctor.slug || "", limit: "6" }));
+      return NextResponse.json({ ...doctorResponse(doctor), reviews: [],
+        related: items.filter(({ _id }) => _id !== String(doctor._id)).slice(0, 5) });
+    }
+    return NextResponse.json(doctorResponse(doctor));
   } catch {
     return jsonError("Unable to fetch doctor", 500);
   }
@@ -58,7 +44,8 @@ export async function GET(_req, { params }) {
 
 export async function PATCH(req, { params }) {
   try {
-    if (!verifyAdminRequest(req)) {
+    const actor = await getAdminRequestSession(req);
+    if (!actor) {
       return jsonError("Admin access required", 401);
     }
 
@@ -73,17 +60,20 @@ export async function PATCH(req, { params }) {
       return jsonError("Valid doctor id is required");
     }
 
-    const updates = cleanObject(body, editableFields);
-
-    if (updates.name !== undefined && !normalizeText(updates.name)) {
-      return jsonError("Name is required");
+    if (Object.hasOwn(body, "action")) {
+      const { action, reason } = validatedFields(body, { action: textLimit(20), reason: textLimit(500) });
+      if (!lifecycleActions.has(action)) return jsonError("Invalid doctor account action");
+      if (!reason || reason.length > 500) return jsonError("A reason of 1 to 500 characters is required");
+      const doctor = await changeDoctorState({ id, action, actor, reason });
+      return NextResponse.json({ message: "Doctor account updated", doctor: doctorResponse(doctor, "admin") });
     }
 
+    const updates = doctorProfileUpdates(body, true);
     await connectDB();
-    const doctor = await Doctor.findByIdAndUpdate(id, updates, {
-      new: true,
-      runValidators: true,
-    });
+    const doctor = updates.availability === undefined
+      ? await Doctor.findByIdAndUpdate(id, { $set: updates }, { new: true, runValidators: true })
+      : await changeDoctorState({ id, action: "availability", actor, updates,
+        reason: "Admin updated appointment availability" });
 
     if (!doctor) {
       return jsonError("Doctor not found", 404);
@@ -91,16 +81,19 @@ export async function PATCH(req, { params }) {
 
     return NextResponse.json({
       message: "Doctor updated",
-      doctor: serializeMongoDocument(withoutPassword(doctor)),
+      doctor: doctorResponse(doctor, "own"),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof InputError) return jsonError(error.message);
+    if (error instanceof DoctorOperationError) return jsonError(error.message, error.status);
     return jsonError("Unable to update doctor", 500);
   }
 }
 
 export async function DELETE(req, { params }) {
   try {
-    if (!verifyAdminRequest(req)) {
+    const actor = await getAdminRequestSession(req);
+    if (!actor) {
       return jsonError("Admin access required", 401);
     }
 
@@ -110,38 +103,11 @@ export async function DELETE(req, { params }) {
       return jsonError("Valid doctor id is required");
     }
 
-    await connectDB();
-    const doctor = await Doctor.findById(id).select("_id email name").lean();
-
-    if (!doctor) {
-      return jsonError("Doctor not found", 404);
-    }
-
-    const appointmentDoctorFilters = [{ doctorId: doctor._id.toString() }];
-
-    if (doctor.email) {
-      appointmentDoctorFilters.push({ doctorEmail: doctor.email });
-    }
-
-    if (doctor.name) {
-      appointmentDoctorFilters.push({ doctor: doctor.name });
-    }
-
-    const appointmentCount = await Appointment.countDocuments({
-      $or: appointmentDoctorFilters,
-    });
-
-    if (appointmentCount > 0) {
-      return jsonError(
-        "Doctor cannot be deleted because existing appointments are linked to this doctor.",
-        409
-      );
-    }
-
-    await Doctor.deleteOne({ _id: id });
-
-    return NextResponse.json({ message: "Doctor deleted" });
-  } catch {
-    return jsonError("Unable to delete doctor", 500);
+    // Keep the existing route compatible, but archive instead of deleting.
+    const doctor = await changeDoctorState({ id, action: "archive", actor, reason: "Archived through doctor removal route" });
+    return NextResponse.json({ message: "Doctor archived", doctor: doctorResponse(doctor, "admin") });
+  } catch (error) {
+    if (error instanceof DoctorOperationError) return jsonError(error.message, error.status);
+    return jsonError("Unable to archive doctor", 500);
   }
 }

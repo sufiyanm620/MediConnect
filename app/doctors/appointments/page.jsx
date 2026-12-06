@@ -1,44 +1,28 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Sidebar, { DashboardTopbar } from "../../components/Sidebar";
+import { LoadError, PageControls, requestJson, useListPage } from "../../components/list-page";
 
 export default function Appointments() {
-  const [appointments, setAppointments] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const page = useListPage("/api/appointments?scope=doctor");
+  const { items: appointments, loading } = page;
   const [status, setStatus] = useState("");
 
-  useEffect(() => {
-    fetch("/api/appointments?scope=doctor")
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setAppointments(data);
-        } else {
-          setStatus(data.error || "Unable to load appointments.");
-        }
-      })
-      .catch(() => setStatus("Unable to load appointments."))
-      .finally(() => setLoading(false));
-  }, []);
-
-  const updateAppointment = async (id, nextStatus) => {
-    const res = await fetch("/api/appointments", {
+  const updateAppointment = async (id, nextStatus, expectedStatus) => {
+    setStatus("");
+    try {
+    await requestJson("/api/appointments?scope=doctor", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status: nextStatus }),
+      body: JSON.stringify({ id, status: nextStatus, expectedStatus }),
     });
 
-    if (!res.ok) {
-      const data = await res.json();
-      setStatus(data.error || "Unable to update appointment.");
-      return;
+    page.refresh();
+    } catch (error) {
+      setStatus(error.message || "Unable to update appointment.");
     }
-
-    setAppointments((items) =>
-      items.map((item) => (item._id === id ? { ...item, status: nextStatus } : item))
-    );
   };
 
   return (
@@ -49,7 +33,8 @@ export default function Appointments() {
         <section className="dashboard-main">
           <h1 className="mb-5 text-2xl font-bold">All Appointments</h1>
           {status ? <p className="form-status error mb-5">{status}</p> : null}
-          <div className="table-card">
+          <LoadError {...page} />
+          <div className="table-card appointment-table-scroll" role="region" aria-label="Doctor appointment table" tabIndex={0}>
             <table className="data-table">
               <thead>
                 <tr>
@@ -68,7 +53,7 @@ export default function Appointments() {
                     <td colSpan={7}>Loading appointments...</td>
                   </tr>
                 ) : null}
-                {!loading && appointments.length === 0 ? (
+                {!loading && !page.error && appointments.length === 0 ? (
                   <tr>
                     <td colSpan={7}>No appointments found.</td>
                   </tr>
@@ -78,7 +63,7 @@ export default function Appointments() {
 
                   return (
                     <tr key={appointment._id}>
-                      <td>{index + 1}</td>
+                      <td>{(page.number - 1) * 25 + index + 1}</td>
                       <td>
                         <span className="person-cell">
                           <span className="mini-avatar">
@@ -97,14 +82,18 @@ export default function Appointments() {
                             <button
                               className="round-action"
                               type="button"
-                              onClick={() => updateAppointment(appointment._id, "rejected")}
+                              aria-label="Reject"
+                              title="Reject"
+                              onClick={() => updateAppointment(appointment._id, "rejected", appointment.status)}
                             >
                               ×
                             </button>
                             <button
                               className="round-action accept"
                               type="button"
-                              onClick={() => updateAppointment(appointment._id, "approved")}
+                              aria-label="Approve"
+                              title="Approve"
+                              onClick={() => updateAppointment(appointment._id, "approved", appointment.status)}
                             >
                               ✓
                             </button>
@@ -113,7 +102,7 @@ export default function Appointments() {
                           <button
                             className="outline-button compact-button rounded-md"
                             type="button"
-                            onClick={() => updateAppointment(appointment._id, "completed")}
+                            onClick={() => updateAppointment(appointment._id, "completed", appointment.status)}
                           >
                             Complete
                           </button>
@@ -129,6 +118,7 @@ export default function Appointments() {
               </tbody>
             </table>
           </div>
+          <PageControls {...page} />
         </section>
       </div>
     </main>

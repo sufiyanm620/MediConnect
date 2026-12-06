@@ -1,116 +1,134 @@
 import { MongoClient } from "mongodb";
+import { activeBookingStatuses, canonicalBookingSlot, hasSlotKeyIndex, slotKeyIndex } from "../lib/booking-slot.js";
+import { ownershipIssues } from "../lib/appointment-ownership.js";
 
-const uri = process.env.MONGODB_URI;
-const apply = process.argv.includes("--apply");
-const activeStatuses = ["pending", "approved"];
+const maxScan = 100_000;
+const snapshotFields = ["status", "doctorId", "date", "time", "appointmentDate", "appointmentTime", "patientId", "userId"];
+const terminal = new Set(["rejected", "cancelled", "completed"]);
 
-if (!uri) {
-  throw new Error("MONGODB_URI is required.");
-}
-
-function buildBookingSlotKey(appointment) {
-  const date = appointment.appointmentDate || appointment.date;
-  const time = appointment.appointmentTime || appointment.time;
-
-  if (!appointment.doctorId || !date || !time) {
-    return "";
+function readOptions() {
+  const target = new URL(process.env.BOOKING_AUDIT_URI);
+  if (target.protocol !== "mongodb:" || target.hostname !== "127.0.0.1" ||
+      !target.port || target.username || target.password || target.search || target.hash ||
+      !/^\/mediconnect_(?:audit|smoke)(?:_[a-z0-9]+)*$/.test(target.pathname)) {
+    throw new Error("Use an isolated loopback audit database");
   }
-
-  return `${appointment.doctorId}:${date}:${time}`;
+  const args = process.argv.slice(2);
+  const limit = Number(args.find((arg) => arg.startsWith("--limit="))?.slice(8) ?? 100);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000 ||
+      args.some((arg) => !["--apply", "--include-ids"].includes(arg) && !/^--limit=\d+$/.test(arg))) {
+    throw new Error("Invalid migration options");
+  }
+  return { target, limit, apply: args.includes("--apply"), includeIds: args.includes("--include-ids") };
 }
 
-const client = new MongoClient(uri);
+async function indexesFor(collection) {
+  try {
+    return await collection.listIndexes().toArray();
+  } catch (error) {
+    if (error?.code === 26) return [];
+    throw error;
+  }
+}
 
-try {
-  await client.connect();
-  const db = client.db();
-  const appointments = db.collection("appointments");
-
-  const duplicateSlots = await appointments
-    .aggregate([
-      {
-        $match: {
-          status: { $in: activeStatuses },
-          doctorId: { $exists: true, $ne: "" },
-          $and: [
-            { $or: [{ appointmentDate: { $exists: true } }, { date: { $exists: true } }] },
-            { $or: [{ appointmentTime: { $exists: true } }, { time: { $exists: true } }] },
-          ],
-        },
-      },
-      {
-        $project: {
-          doctorId: 1,
-          date: { $ifNull: ["$appointmentDate", "$date"] },
-          time: { $ifNull: ["$appointmentTime", "$time"] },
-        },
-      },
-      {
-        $group: {
-          _id: { doctorId: "$doctorId", date: "$date", time: "$time" },
-          count: { $sum: 1 },
-          appointmentIds: { $push: "$_id" },
-        },
-      },
-      { $match: { count: { $gt: 1 } } },
-    ])
-    .toArray();
-
-  if (duplicateSlots.length > 0) {
-    console.error("Duplicate active appointment slots found. Resolve these before applying the migration.");
-    console.error(JSON.stringify(duplicateSlots, null, 2));
-    process.exitCode = 1;
-  } else if (!apply) {
-    const activeWithoutKey = await appointments.countDocuments({
-      status: { $in: activeStatuses },
-      bookingSlotKey: { $exists: false },
-    });
-
-    console.log(`Dry run complete. Active appointments needing bookingSlotKey: ${activeWithoutKey}`);
-    console.log("Run with --apply to backfill keys and create the unique index.");
-  } else {
-    const activeAppointments = await appointments
-      .find({
-        status: { $in: activeStatuses },
-        bookingSlotKey: { $exists: false },
-      })
-      .toArray();
-
-    let backfilled = 0;
-
-    for (const appointment of activeAppointments) {
-      const bookingSlotKey = buildBookingSlotKey(appointment);
-
-      if (!bookingSlotKey) {
-        continue;
-      }
-
-      const result = await appointments.updateOne(
-        { _id: appointment._id, bookingSlotKey: { $exists: false } },
-        { $set: { bookingSlotKey } }
-      );
-
-      backfilled += result.modifiedCount;
+async function inspect(collection, { limit, includeIds }) {
+  const report = {
+    records: 0, active: 0, needsBackfill: 0, duplicateSlots: 0, malformed: 0,
+    ambiguousOwnership: 0, inconsistentKeys: 0, blockers: 0,
+  };
+  const candidates = [];
+  const groups = new Map();
+  const cursor = collection.find({}, { projection: Object.fromEntries(
+    [...snapshotFields, "bookingSlotKey"].map((field) => [field, 1])
+  ) }).sort({ _id: 1 });
+  function flag(row, issue) {
+    if (includeIds) console.log(JSON.stringify({ appointmentId: String(row._id), issue }));
+  }
+  for await (const row of cursor) {
+    if (++report.records > maxScan) throw new Error("Audit scan exceeded its safety limit");
+    const active = activeBookingStatuses.includes(row.status);
+    const owns = ownershipIssues(row);
+    const slot = canonicalBookingSlot(row);
+    let blocker = false;
+    if (owns.length) {
+      report.ambiguousOwnership += 1;
+      flag(row, owns);
+      blocker ||= active;
     }
-
-    const inactiveResult = await appointments.updateMany(
-      { status: { $nin: activeStatuses }, bookingSlotKey: { $exists: true } },
-      { $unset: { bookingSlotKey: "" } }
-    );
-
-    await appointments.createIndex(
-      { bookingSlotKey: 1 },
-      {
-        name: "bookingSlotKey_1",
-        unique: true,
-        partialFilterExpression: { bookingSlotKey: { $exists: true } },
+    if (!slot || (!active && !terminal.has(row.status))) {
+      report.malformed += 1;
+      flag(row, "malformed appointment");
+      blocker ||= active || !terminal.has(row.status);
+    }
+    if (row.bookingSlotKey !== undefined && (!active || row.bookingSlotKey !== slot?.key)) {
+      report.inconsistentKeys += 1;
+      flag(row, "inconsistent existing slot key");
+      blocker = true;
+    }
+    if (active) {
+      report.active += 1;
+      if (slot) {
+        const earlier = groups.get(slot.key);
+        if (earlier) {
+          if (!earlier.duplicate) {
+            report.duplicateSlots += 1;
+            flag(earlier.row, "duplicate active slot");
+          }
+          earlier.duplicate = true;
+          flag(row, "duplicate active slot");
+          blocker = true;
+        } else {
+          groups.set(slot.key, { row, duplicate: false });
+        }
+        if (row.bookingSlotKey === undefined) {
+          report.needsBackfill += 1;
+          if (!blocker && candidates.length < limit) candidates.push({ row, slot });
+        }
       }
-    );
-
-    console.log(`Backfilled bookingSlotKey on ${backfilled} active appointments.`);
-    console.log(`Cleared bookingSlotKey on ${inactiveResult.modifiedCount} inactive appointments.`);
-    console.log("Unique bookingSlotKey index is ready.");
+    }
+    if (blocker) report.blockers += 1;
   }
-} finally {
-  await client.close();
+  return { report, candidates };
 }
+
+async function main() {
+  const options = readOptions();
+  const client = new MongoClient(options.target.href, { directConnection: true, serverSelectionTimeoutMS: 5000 });
+  try {
+    const collection = client.db().collection("appointments");
+    const { report, candidates } = await inspect(collection, options);
+    let indexes = await indexesFor(collection);
+    let indexVerified = hasSlotKeyIndex(indexes);
+    const incompatible = indexes.some((index) => index.name === slotKeyIndex.name) && !indexVerified;
+    const mode = options.apply ? "apply" : "dry-run";
+    let updated = 0;
+    if (options.apply) {
+      if (report.blockers || incompatible) {
+        process.exitCode = 1;
+      } else {
+        if (!indexVerified) await collection.createIndex({ bookingSlotKey: 1 }, slotKeyIndex);
+        indexes = await indexesFor(collection);
+        indexVerified = hasSlotKeyIndex(indexes);
+        if (!indexVerified) throw new Error("Could not verify the slot index");
+        for (const { row, slot } of candidates) {
+          const snapshot = Object.fromEntries(snapshotFields.map((field) => [
+            field, row[field] === undefined ? { $exists: false } : row[field],
+          ]));
+          const result = await collection.updateOne(
+            { _id: row._id, ...snapshot, bookingSlotKey: { $exists: false } },
+            { $set: { bookingSlotKey: slot.key } }
+          );
+          updated += result.modifiedCount;
+        }
+      }
+    }
+    console.log(JSON.stringify({ mode, ...report, updated, indexVerified, incompatibleIndex: incompatible }));
+  } finally {
+    await client.close();
+  }
+}
+
+main().catch(() => {
+  console.error("Slot audit failed. Check the isolated database, indexes, and command options.");
+  process.exitCode = 1;
+});

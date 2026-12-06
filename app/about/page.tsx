@@ -4,16 +4,16 @@ import Navbar from "../components/navbar";
 
 const values = [
   {
-    title: "Efficiency",
-    copy: "Streamlined appointment scheduling that fits into your busy lifestyle.",
+    title: "Appointments",
+    copy: "Request a visit and view its status.",
   },
   {
-    title: "Convenience",
-    copy: "Access trusted healthcare professionals from one calm, easy interface.",
+    title: "Directory",
+    copy: "Browse listed profiles by specialty.",
   },
   {
-    title: "Personalization",
-    copy: "Choose doctors by speciality, availability, and care needs.",
+    title: "Workspaces",
+    copy: "Patients, doctors, and administrators have separate workspaces.",
   },
 ];
 
@@ -26,27 +26,25 @@ export default function AboutPage() {
           <h2>About Us</h2>
         </div>
         <div className="about-hero">
-          <Image src="/imagegroup.avif" alt="MediNova AI care team" width={720} height={520} unoptimized />
+          <Image src="/imagegroup.avif" alt="Illustrative photo of healthcare workers" width={720} height={520} unoptimized />
           <div className="content-copy">
             <p>
-              Welcome to MediNova AI, a modern healthcare platform for booking
-              appointments, discovering trusted doctors, and managing care journeys
-              with role-based dashboards.
+              MediNova AI is the name of this MediConnect portfolio demo. It
+              demonstrates a doctor directory and appointment requests.
             </p>
             <p>
-              MediNova AI connects patients with experienced Indian doctors across
-              multiple specialities. Our goal is to make booking, tracking, and
-              managing appointments smooth for patients, doctors, and administrators.
+              Clinic-admin listing approval does not confirm a medical licence
+              or professional qualifications.
             </p>
             <p>
-              We combine a premium medical interface, AI-ready care workflows, and
-              secure authentication so clinics can operate with confidence.
+              Demo only. Do not enter real patient information. This site does
+              not provide medical advice or emergency services.
             </p>
           </div>
         </div>
 
         <div className="section-heading mt-20">
-          <h2>Why Choose Us</h2>
+          <h2>Demo Workspaces</h2>
         </div>
         <div className="value-grid">
           {values.map((value) => (

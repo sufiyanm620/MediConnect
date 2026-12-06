@@ -1,8 +1,15 @@
 import { NextResponse } from "next/server";
+import { accountFields, pickFields } from "@/lib/response-fields";
+import { limitAuth } from "@/lib/auth-store";
 import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
+import { generateTimeSlots } from "@/lib/appointment-slots";
 import Doctor from "@/models/Doctor";
-import { createRoleToken, setAuthCookie } from "@/lib/auth";
+import { setAuthCookie } from "@/lib/auth";
+import { createAccountToken, sessionStoreError } from "@/lib/account-sessions";
+import { doctorProfileUpdates } from "@/lib/doctor-profile";
+import { credentialRules, InputError, newPassword, validatedFields } from "@/lib/validation";
+import { operationEvent } from "@/lib/operations";
 import {
   isValidEmail,
   jsonError,
@@ -10,7 +17,7 @@ import {
   normalizeNumber,
   normalizeText,
   readJson,
-  serializeMongoDocument,
+
 } from "@/lib/api";
 
 function makeSlug(name) {
@@ -33,24 +40,23 @@ async function makeUniqueSlug(name) {
   return slug;
 }
 
-function withoutPassword(doctor) {
-  const safeDoctor = doctor.toObject ? doctor.toObject() : { ...doctor };
-  delete safeDoctor.password;
-  return safeDoctor;
-}
 
 export async function POST(req) {
   try {
-    const body = await readJson(req);
+    const raw = await readJson(req);
 
-    if (!body) {
+    if (!raw) {
       return jsonError("Invalid request body");
     }
+    const body = { ...doctorProfileUpdates(raw), ...validatedFields(raw, credentialRules) };
 
     const name = normalizeText(body.name);
     const email = normalizeEmail(body.email);
+    const limited = await limitAuth("signup", "doctor", email);
+    if (limited) return limited;
     const password = typeof body.password === "string" ? body.password : "";
     const specialization = normalizeText(body.specialization);
+    if (!generateTimeSlots(body.availabilityTimings).length) return jsonError("Invalid availability timings");
     const fees = normalizeText(body.fees) || "$50";
 
     if (!name || !email || !password || !specialization) {
@@ -64,6 +70,7 @@ export async function POST(req) {
     if (password.length < 6) {
       return jsonError("Password must be at least 6 characters");
     }
+    newPassword(password, "password");
 
     await connectDB();
 
@@ -73,6 +80,7 @@ export async function POST(req) {
       email,
       password: await bcrypt.hash(password, 10),
       role: "doctor",
+      verificationStatus: "pending",
       specialization,
       degree: normalizeText(body.degree) || "MBBS",
       experience: normalizeNumber(body.experience, 1),
@@ -86,18 +94,12 @@ export async function POST(req) {
       source: "doctor-signup",
     });
 
-    const token = createRoleToken({
-      role: "doctor",
-      id: doctor._id.toString(),
-      doctorId: doctor._id.toString(),
-      email: doctor.email,
-      name: doctor.name,
-    });
+    const token = await createAccountToken("doctor", doctor);
     const response = NextResponse.json(
       {
         message: "Doctor account created",
-        token,
-        doctor: serializeMongoDocument(withoutPassword(doctor)),
+
+        doctor: pickFields(doctor, accountFields),
       },
       { status: 201 }
     );
@@ -106,12 +108,13 @@ export async function POST(req) {
 
     return response;
   } catch (error) {
-    console.error("Doctor signup failed:", error?.message || error);
-
+    if (error instanceof InputError) return jsonError(error.message);
     if (error?.code === 11000) {
       return jsonError("Doctor already exists", 409);
     }
 
-    return jsonError("Doctor signup failed", 500);
+    operationEvent("auth_operation_failed", { role: "doctor", action: "signup" });
+    if (sessionStoreError(error)) return jsonError("Account created. Please sign in when authentication is available.", 503);
+    return jsonError("Unable to create account", 500);
   }
 }
